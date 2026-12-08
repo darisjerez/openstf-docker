@@ -1,0 +1,10 @@
+{
+  "name": "openstf-protect",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Build-time bundling, obfuscation and encryption for client images",
+  "dependencies": {
+    "esbuild": "0.28.2",
+    "javascript-obfuscator": "4.2.2"
+  }
+}

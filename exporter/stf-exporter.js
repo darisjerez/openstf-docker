@@ -93,11 +93,7 @@ app.get('/metrics', async (_req, res) => {
   res.send(metrics)
 })
 
-const { checkLicense, startRefreshLoop } = require('./license-check')
-
 ;(async () => {
-  await checkLicense()
-  startRefreshLoop()
   app.listen(9105, () => {
     console.log('STF exporter running on :9105')
   })

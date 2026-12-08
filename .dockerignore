@@ -8,7 +8,7 @@ docker-compose*.yml
 *.md
 CLIENT_INSTALL*.md
 roadmap.md
-license-worker
+licensing
 grafana/dashboards
 scripts
 envs

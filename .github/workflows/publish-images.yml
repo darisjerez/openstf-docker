@@ -75,5 +75,9 @@ jobs:
           file: ${{ matrix.dockerfile }}
           push: true
           tags: ${{ steps.tags.outputs.tags }}
+          # Encrypts the Node service bundles (see common/protect/). Set once with:
+          #   gh secret set CODE_KEY < licensing/keys/code-key.txt
+          secrets: |
+            code_key=${{ secrets.CODE_KEY }}
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}

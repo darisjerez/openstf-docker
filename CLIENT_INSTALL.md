@@ -38,20 +38,6 @@ cp .env.example .env
 sed -i "s/PUBLIC_IP=.*/PUBLIC_IP=$(hostname -I | awk '{print $1}')/" .env
 ```
 
-Your vendor will provide three license values — add them to `.env`:
-
-```env
-LICENSE_API_URL=https://openstf-license.<vendor>.workers.dev/verify
-LICENSE_KEY=<your unique key>
-LICENSE_PUBLIC_KEY=<base64 public key>
-```
-
-Without these, the OpenSTF services (exporter, healer, monitor,
-device-info) will refuse to start. The cached license token survives
-container restarts via the `license-cache` Docker volume; the services
-keep working for 7 days after the vendor's license API becomes
-unreachable.
-
 Optional: pin a specific image version (defaults to `latest`):
 
 ```bash
@@ -70,7 +56,36 @@ GF_SMTP_FROM_ADDRESS=alerts@example.com
 EOF
 ```
 
-## 3. Start ADB on the host
+## 3. Install your license
+
+OpenSTF is licensed per machine. The license file only works on the machine
+it was issued for and stops working on its expiry date.
+
+Get this machine's code (the images must already be pulled):
+
+```bash
+docker compose -f docker-compose.client.yml pull
+docker compose -f docker-compose.client.yml run --rm --no-deps spotify-healer node loader.js --machine-code
+```
+
+Send the printed code (e.g. `11FC-AC90-E75A-D452-65F9-2044-BC8C-30C6`) to
+your vendor. Save the license file they send back as `license/license.json`
+next to your compose file:
+
+```bash
+mkdir -p license && cp /path/to/received-license.json license/license.json
+```
+
+Without a valid license, the OpenSTF services (exporter, healer, monitor,
+device-info) refuse to start and log this machine's code. The license is
+checked locally — no internet connection is needed. Renewals arrive as a new
+license file; replace `license/license.json` and run `docker compose ... restart`.
+
+The machine code comes from this host's hardware ID and `/etc/machine-id`.
+Reinstalling the OS or replacing the motherboard changes it and requires a
+new license from your vendor.
+
+## 4. Start ADB on the host
 
 ```bash
 adb kill-server
@@ -78,7 +93,7 @@ adb -a nodaemon server start &
 adb devices -l
 ```
 
-## 4. Bring up the stack
+## 5. Bring up the stack
 
 ```bash
 docker compose -f docker-compose.client.yml --env-file .env up -d
@@ -92,7 +107,7 @@ curl http://localhost/healthz   # nginx
 curl http://localhost:7100      # STF
 ```
 
-## 5. Access the UI
+## 6. Access the UI
 
 - Portal: `http://<server-ip>/`
 - Device wall: `http://<server-ip>/wall`
