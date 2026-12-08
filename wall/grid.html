@@ -184,7 +184,7 @@
       border: 1px solid #555;
       border-radius: 6px;
       overflow: hidden;
-      z-index: 20;
+      z-index: 45; /* above the App View overlay */
       min-width: 130px;
       box-shadow: 0 -4px 12px rgba(0,0,0,0.5);
     }
@@ -558,6 +558,278 @@
     .log-entry.disconnect .log-action { color: #f00; }
     .log-entry.start .log-action { color: #ff0; }
     .log-entry.stop .log-action { color: #888; }
+
+    /* ── App View overlay ── */
+    .app-view {
+      position: fixed;
+      inset: 0;
+      background: rgba(10, 10, 20, 0.97);
+      z-index: 40;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .app-view-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      background: #16213e;
+      border-bottom: 2px solid #e94560;
+      color: #eee;
+      font-size: 13px;
+    }
+
+    .app-view-header select {
+      background: #1a1a2e;
+      color: #eee;
+      border: 1px solid #555;
+      border-radius: 4px;
+      padding: 5px 8px;
+      font-size: 12px;
+    }
+
+    .app-view-header .toolbar-btn.active {
+      background: #e94560;
+      border-color: #e94560;
+      color: #fff;
+    }
+
+    .app-view-close {
+      margin-left: auto;
+      background: none;
+      border: none;
+      color: #aaa;
+      font-size: 22px;
+      cursor: pointer;
+    }
+
+    .app-view-close:hover { color: #fff; }
+
+    .app-picker {
+      position: fixed;
+      background: #1a1a2e;
+      border: 1px solid #555;
+      border-radius: 6px;
+      z-index: 41;
+      width: 280px;
+      max-height: 60vh;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.6);
+    }
+
+    .app-picker-top {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      padding: 8px;
+    }
+
+    .app-picker-top .toolbar-btn {
+      padding: 5px 8px;
+      font-size: 11px;
+      white-space: nowrap;
+    }
+
+    .app-picker-top input {
+      flex: 1;
+      min-width: 0;
+      background: #111;
+      color: #eee;
+      border: 1px solid #555;
+      border-radius: 4px;
+      padding: 6px 8px;
+      font-size: 12px;
+      outline: none;
+    }
+
+    .app-picker-list { overflow-y: auto; }
+
+    .app-picker-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 10px;
+      color: #ccc;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .app-picker-item input { flex: none; margin: 0; }
+    .app-picker-item div { flex: 1; min-width: 0; text-align: left; }
+
+    .app-picker-item:hover { background: #222; }
+    .app-picker-item small { color: #666; display: block; font-size: 10px; }
+
+    .app-view-body {
+      flex: 1;
+      overflow: auto;
+      padding: 10px;
+    }
+
+    .app-view-empty {
+      color: #666;
+      text-align: center;
+      padding: 40px;
+      font-size: 14px;
+    }
+
+    .app-view-body.swipe {
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .app-view-body.swipe .app-slides {
+      flex: 1;
+      min-height: 0;
+    }
+
+    .app-slides.grid-mode {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 10px;
+    }
+
+    .app-slides.swipe-mode {
+      display: flex;
+      height: 100%;
+      overflow-x: auto;
+      scroll-snap-type: x mandatory;
+      scrollbar-width: none;
+    }
+
+    .app-slides.swipe-mode::-webkit-scrollbar { display: none; }
+
+    .app-slides.swipe-mode .app-slide {
+      flex: 0 0 100%;
+      scroll-snap-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .app-slides.swipe-mode .app-slide-screen {
+      height: calc(100% - 36px);
+      width: auto;
+      max-width: 100%;
+      aspect-ratio: 9 / 16;
+    }
+
+    .app-slide {
+      position: relative;
+      cursor: pointer;
+    }
+
+    .app-slide-screen {
+      position: relative;
+      background: #000;
+      border: 2px solid #333;
+      border-radius: 6px;
+      overflow: hidden;
+      aspect-ratio: 9 / 16;
+    }
+
+    .app-slide.active .app-slide-screen { border-color: #1DB954; }
+
+    .app-slide-screen canvas,
+    .app-slide-screen img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+
+    .app-slide-screen img { opacity: 0.75; }
+
+    .app-slide-placeholder {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #555;
+      font-size: 12px;
+      text-align: center;
+      padding: 10px;
+    }
+
+    .app-slide-badge {
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      font-size: 10px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: rgba(0,0,0,0.7);
+      color: #888;
+    }
+
+    .app-slide.active .app-slide-badge { color: #1DB954; }
+
+    .app-slide-title {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      color: #ccc;
+      font-size: 12px;
+      padding: 6px 2px;
+      gap: 6px;
+    }
+
+    .app-slide-title span {
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .app-slide-remove {
+      background: none;
+      border: none;
+      color: #666;
+      cursor: pointer;
+      font-size: 14px;
+    }
+
+    .app-slide-remove:hover { color: #e94560; }
+
+    .app-view-nav {
+      position: fixed;
+      top: 50%;
+      background: rgba(0,0,0,0.5);
+      color: #fff;
+      border: 1px solid #555;
+      border-radius: 50%;
+      width: 40px;
+      height: 40px;
+      font-size: 18px;
+      cursor: pointer;
+      z-index: 41;
+    }
+
+    .app-view-nav.prev { left: 12px; }
+    .app-view-nav.next { right: 12px; }
+
+    .app-view-dots {
+      display: flex;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px;
+    }
+
+    .app-view-dots span {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #444;
+      cursor: pointer;
+    }
+
+    .app-view-dots span.active { background: #1DB954; }
 
     @media (max-width: 768px) {
       .toolbar {
@@ -1041,14 +1313,22 @@ function createDeviceEl(serial, model, note) {
   findBtn.onclick = (e) => { e.stopPropagation(); findDevice(serial, findBtn) }
   controlsRight.appendChild(findBtn)
 
+  const appsBtn = document.createElement("button")
+  appsBtn.className = "find-btn"
+  appsBtn.textContent = "Apps"
+  appsBtn.title = "Open App View for this device"
+  appsBtn.onclick = (e) => { e.stopPropagation(); openAppView(serial) }
+  controlsRight.appendChild(appsBtn)
+
   const spotifyWrap = document.createElement("span")
   spotifyWrap.style.position = "relative"
   spotifyWrap.style.display = "inline-block"
 
   const spotifyBtn = document.createElement("button")
   spotifyBtn.className = "spotify-toggle"
-  spotifyBtn.innerHTML = "\u266B Spotify"
-  spotifyBtn.onclick = (e) => { e.stopPropagation(); toggleSpotify(serial, spotifyBtn, spotifyWrap) }
+  spotifyBtn.innerHTML = "\u266B Resume"
+  spotifyBtn.title = "Keep an app playing (Spotify by default)"
+  spotifyBtn.onclick = (e) => { e.stopPropagation(); toggleSpotify(serial, spotifyBtn) }
 
   spotifyWrap.appendChild(spotifyBtn)
   controlsRight.appendChild(spotifyWrap)
@@ -1195,7 +1475,7 @@ function closePickers() {
   document.querySelectorAll('.duration-picker').forEach(p => p.remove())
 }
 
-function showDurationPicker(serial, btn, wrap) {
+function showDurationPicker(serial, btn, app) {
   closePickers()
   const picker = document.createElement('div')
   picker.className = 'duration-picker'
@@ -1214,16 +1494,13 @@ function showDurationPicker(serial, btn, wrap) {
         const res = await fetch("/healer/api/watch/" + serial, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ duration: opt.ms })
+          body: JSON.stringify({ duration: opt.ms, ...(app || {}) })
         })
         const data = await res.json()
-        btn.classList.add("active")
-        if (data.expiresAt) {
-          btn.dataset.expiresAt = data.expiresAt
-        } else {
-          delete btn.dataset.expiresAt
-        }
-        updateCountdownText(btn)
+        if (!res.ok) throw new Error(data.error || res.statusText)
+        healerStatus[serial] = data
+        applyResumeState(serial)
+        updateHealCount()
       } catch (err) {
         console.error("healer start failed:", err)
       }
@@ -1240,17 +1517,18 @@ function showDurationPicker(serial, btn, wrap) {
   document.body.appendChild(picker)
 }
 
-async function toggleSpotify(serial, btn, wrap) {
+// app: { package, component } to resume; omitted = healer default (Spotify)
+async function toggleSpotify(serial, btn, app) {
   const isActive = btn.classList.contains("active")
   try {
     if (isActive) {
       closePickers()
       await fetch("/healer/api/watch/" + serial, { method: "DELETE" })
-      btn.classList.remove("active", "healing")
-      delete btn.dataset.expiresAt
-      updateCountdownText(btn)
+      delete healerStatus[serial]
+      applyResumeState(serial)
+      updateHealCount()
     } else {
-      showDurationPicker(serial, btn, wrap)
+      showDurationPicker(serial, btn, app)
     }
   } catch (err) {
     console.error("healer toggle failed:", err)
@@ -1277,6 +1555,28 @@ function updateCountdownText(btn) {
     btn.appendChild(countdownEl)
   }
   countdownEl.textContent = formatRemaining(remaining)
+}
+
+// Latest healer state per device: { serial: { watching, package, expiresAt, ... } }
+let healerStatus = {}
+
+// Sync every Resume button for a device: the card button is active whenever the
+// device is being watched; App View tile buttons only for the watched package.
+function applyResumeState(serial) {
+  const st = healerStatus[serial]
+  const btns = [document.querySelector(`#dev-${CSS.escape(serial)} .spotify-toggle`)]
+  if (appView && appView.serial === serial) btns.push(...appView.el.querySelectorAll('.spotify-toggle'))
+  btns.forEach(btn => {
+    if (!btn) return
+    const pkg = btn.dataset.pkg
+    const on = !!(st && st.watching && (!pkg || st.package === pkg))
+    btn.classList.toggle('active', on)
+    if (!on) btn.classList.remove('healing')
+    if (on && st.expiresAt) btn.dataset.expiresAt = st.expiresAt
+    else delete btn.dataset.expiresAt
+    if (!pkg) btn.title = on ? `Resuming ${appLabel(st.package)}` : 'Keep an app playing (Spotify by default)'
+    updateCountdownText(btn)
+  })
 }
 
 // Tick all countdowns every second
@@ -1348,8 +1648,8 @@ function toggleEventLog() {
 
 // ── Heal count display ──
 function updateHealCount() {
-  const allBtns = document.querySelectorAll('.spotify-toggle')
-  const activeCount = document.querySelectorAll('.spotify-toggle.active').length
+  const allBtns = document.querySelectorAll('.device .spotify-toggle')
+  const activeCount = document.querySelectorAll('.device .spotify-toggle.active').length
   const total = allBtns.length
   const el = document.getElementById('heal-count')
   el.innerHTML = `<span class="hl">${activeCount}</span> / ${total} devices healing`
@@ -1370,13 +1670,8 @@ async function bulkStartAll() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ duration })
       }).then(r => r.json()).then(data => {
-        btn.classList.add("active")
-        if (data.expiresAt) {
-          btn.dataset.expiresAt = data.expiresAt
-        } else {
-          delete btn.dataset.expiresAt
-        }
-        updateCountdownText(btn)
+        healerStatus[serial] = data
+        applyResumeState(serial)
         const name = getDeviceName(serial)
         addLogEntry(name, 'Healing started (bulk)', 'start')
       }).catch(err => console.error("bulk start failed for", serial, err))
@@ -1396,9 +1691,8 @@ async function bulkStopAll() {
     promises.push(
       fetch("/healer/api/watch/" + serial, { method: "DELETE" })
         .then(() => {
-          btn.classList.remove("active", "healing")
-          delete btn.dataset.expiresAt
-          updateCountdownText(btn)
+          delete healerStatus[serial]
+          applyResumeState(serial)
           const name = getDeviceName(serial)
           addLogEntry(name, 'Healing stopped (bulk)', 'stop')
         }).catch(err => console.error("bulk stop failed for", serial, err))
@@ -1483,7 +1777,7 @@ async function pollHealerForEvents() {
         }
       } else {
         if (!prev.watching && state.watching) {
-          addLogEntry(name, 'Healing started', 'start')
+          addLogEntry(name, `Resume started (${appLabel(state.package || '')})`, 'start')
         } else if (prev.watching && !state.watching) {
           addLogEntry(name, 'Healing stopped', 'stop')
         }
@@ -1500,6 +1794,10 @@ async function pollHealerForEvents() {
         addLogEntry(name, 'Healing stopped', 'stop')
       }
     }
+
+    const changed = new Set([...Object.keys(healerStatus), ...Object.keys(data)])
+    healerStatus = data
+    changed.forEach(applyResumeState)
 
     previousHealerState = {}
     for (const [serial, state] of Object.entries(data)) {
@@ -1577,20 +1875,384 @@ async function syncHealerStatus() {
   try {
     const res = await fetch("/healer/api/status")
     const data = await res.json()
-    for (const [serial, state] of Object.entries(data)) {
-      const el = document.querySelector("#dev-" + serial + " .spotify-toggle")
-      if (el && state.watching) {
-        el.classList.add("active")
-        if (state.expiresAt) {
-          el.dataset.expiresAt = state.expiresAt
-        }
-        updateCountdownText(el)
-      }
-    }
+    healerStatus = data
+    Object.keys(data).forEach(applyResumeState)
     updateHealCount()
   } catch (err) {
     console.warn("healer status unavailable:", err.message)
   }
+}
+
+// ── App View ──
+// Android only renders one foreground app at a time, so the active app's tile
+// mirrors the live stream and the others show the last frame captured before
+// switching away. Switching launches the app via the healer (resumes its task).
+const APP_VIEW_KEY = 'stf_app_view'
+const APP_VIEW_MODE_KEY = 'stf_app_view_mode'
+const APP_CYCLE_OPTIONS = [0, 10, 30, 60]
+const KNOWN_APP_LABELS = {
+  'com.spotify.music': 'Spotify',
+  'com.google.android.youtube': 'YouTube',
+  'com.google.android.apps.youtube.music': 'YouTube Music',
+  'com.android.chrome': 'Chrome',
+  'com.instagram.android': 'Instagram',
+  'com.zhiliaoapp.musically': 'TikTok',
+  'com.ss.android.ugc.trill': 'TikTok',
+  'com.facebook.katana': 'Facebook',
+  'com.whatsapp': 'WhatsApp',
+  'com.twitter.android': 'X',
+  'com.reddit.frontpage': 'Reddit',
+  'com.snapchat.android': 'Snapchat',
+  'com.android.vending': 'Play Store',
+  'com.android.settings': 'Settings'
+}
+
+const appSnapshots = {}  // { serial: { package: dataURL } }
+let appView = null
+
+function appLabel(pkg) {
+  if (KNOWN_APP_LABELS[pkg]) return KNOWN_APP_LABELS[pkg]
+  const skip = new Set(['com', 'org', 'net', 'android', 'app', 'apps', 'mobile', 'google', 'client'])
+  const parts = pkg.split('.').filter(p => !skip.has(p))
+  const name = parts.length ? parts[parts.length - 1] : pkg
+  return name.charAt(0).toUpperCase() + name.slice(1)
+}
+
+function getSavedAppSelection(serial) {
+  try { return (JSON.parse(localStorage.getItem(APP_VIEW_KEY)) || {})[serial] || [] } catch { return [] }
+}
+
+function saveAppSelection(serial, apps) {
+  let all = {}
+  try { all = JSON.parse(localStorage.getItem(APP_VIEW_KEY)) || {} } catch { /* reset */ }
+  all[serial] = apps
+  localStorage.setItem(APP_VIEW_KEY, JSON.stringify(all))
+}
+
+function sourceCanvas(serial) {
+  return document.querySelector(`#dev-${CSS.escape(serial)} canvas`)
+}
+
+async function openAppView(serial) {
+  closeAppView()
+  const view = document.createElement('div')
+  view.className = 'app-view'
+  view.innerHTML = `
+    <div class="app-view-header">
+      <select id="app-view-device" title="Device"></select>
+      <button class="toolbar-btn" id="app-view-add">+ Apps</button>
+      <button class="toolbar-btn" id="app-view-mode-grid">Grid</button>
+      <button class="toolbar-btn" id="app-view-mode-swipe">Swipe</button>
+      <select id="app-view-cycle" title="Auto-cycle through apps to refresh snapshots">
+        ${APP_CYCLE_OPTIONS.map(s => `<option value="${s}">${s ? 'Cycle every ' + s + 's' : 'Auto-cycle off'}</option>`).join('')}
+      </select>
+      <button class="app-view-close" title="Close (Esc)">&times;</button>
+    </div>
+    <div class="app-view-body"></div>`
+  document.body.appendChild(view)
+
+  const liveCanvas = document.createElement('canvas')
+  appView = {
+    serial,
+    el: view,
+    installed: null,
+    selected: getSavedAppSelection(serial),
+    activePkg: null,
+    mode: localStorage.getItem(APP_VIEW_MODE_KEY) || 'grid',
+    cycleTimer: null,
+    rafId: null,
+    scrollTimer: null,
+    liveCanvas
+  }
+  if (!appSnapshots[serial]) appSnapshots[serial] = {}
+
+  const deviceSelect = view.querySelector('#app-view-device')
+  deviceRegistry.forEach(d => {
+    const opt = document.createElement('option')
+    opt.value = d.serial
+    opt.textContent = getDeviceName(d.serial)
+    opt.selected = d.serial === serial
+    deviceSelect.appendChild(opt)
+  })
+  deviceSelect.onchange = () => openAppView(deviceSelect.value)
+  view.querySelector('#app-view-add').onclick = (e) => { e.stopPropagation(); toggleAppPicker(e.currentTarget) }
+  view.querySelector('#app-view-mode-grid').onclick = () => setAppViewMode('grid')
+  view.querySelector('#app-view-mode-swipe').onclick = () => setAppViewMode('swipe')
+  view.querySelector('#app-view-cycle').onchange = (e) => setAppCycle(Number(e.target.value))
+  view.querySelector('.app-view-close').onclick = closeAppView
+
+  // Mirror the card's live stream into whichever tile is active
+  const mirror = () => {
+    const src = sourceCanvas(serial)
+    if (src && src.width) {
+      if (liveCanvas.width !== src.width || liveCanvas.height !== src.height) {
+        liveCanvas.width = src.width
+        liveCanvas.height = src.height
+      }
+      liveCanvas.getContext('2d').drawImage(src, 0, 0)
+    }
+    appView.rafId = requestAnimationFrame(mirror)
+  }
+  appView.rafId = requestAnimationFrame(mirror)
+
+  renderAppView()
+
+  // Mark whichever selected app is already in the foreground as live
+  try {
+    const res = await fetch(`/healer/api/apps/${encodeURIComponent(serial)}/current`)
+    const { package: current } = await res.json()
+    if (appView && appView.serial === serial && appView.selected.some(a => a.package === current)) {
+      appView.activePkg = current
+      renderAppView()
+    }
+  } catch (err) { /* foreground unknown — tiles stay as snapshots */ }
+}
+
+function closeAppView() {
+  closeAppPicker()
+  if (!appView) return
+  cancelAnimationFrame(appView.rafId)
+  clearInterval(appView.cycleTimer)
+  appView.el.remove()
+  appView = null
+}
+
+function setAppViewMode(mode) {
+  appView.mode = mode
+  localStorage.setItem(APP_VIEW_MODE_KEY, mode)
+  renderAppView()
+}
+
+function setAppCycle(seconds) {
+  clearInterval(appView.cycleTimer)
+  appView.cycleTimer = seconds ? setInterval(() => stepApp(1), seconds * 1000) : null
+}
+
+function stepApp(delta) {
+  const apps = appView && appView.selected
+  if (!apps || !apps.length) return
+  const idx = apps.findIndex(a => a.package === appView.activePkg)
+  const next = apps[(idx + delta + apps.length) % apps.length]
+  activateApp(next.package)
+}
+
+async function activateApp(pkg) {
+  if (!appView || pkg === appView.activePkg) return
+  const { serial } = appView
+  const entry = appView.selected.find(a => a.package === pkg)
+  if (!entry) return
+
+  // Capture the outgoing app's last frame before the screen changes
+  const src = sourceCanvas(serial)
+  if (appView.activePkg && src && src.width) {
+    appSnapshots[serial][appView.activePkg] = src.toDataURL('image/jpeg', 0.7)
+  }
+  appView.activePkg = pkg
+  renderAppView()
+
+  try {
+    const res = await fetch(`/healer/api/apps/${encodeURIComponent(serial)}/launch`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(entry)
+    })
+    if (!res.ok) throw new Error((await res.json()).error || res.statusText)
+    addLogEntry(getDeviceName(serial), `App View: opened ${appLabel(pkg)}`, 'start')
+  } catch (err) {
+    addLogEntry(getDeviceName(serial), `App View: failed to open ${appLabel(pkg)} (${err.message})`, 'disconnect')
+  }
+}
+
+function removeAppFromView(pkg) {
+  appView.selected = appView.selected.filter(a => a.package !== pkg)
+  if (appView.activePkg === pkg) appView.activePkg = null
+  saveAppSelection(appView.serial, appView.selected)
+  renderAppView()
+}
+
+function renderAppView() {
+  if (!appView) return
+  const { el, selected, activePkg, mode, serial, liveCanvas } = appView
+  el.querySelector('#app-view-mode-grid').classList.toggle('active', mode === 'grid')
+  el.querySelector('#app-view-mode-swipe').classList.toggle('active', mode === 'swipe')
+  el.querySelectorAll('.app-view-nav').forEach(n => n.remove())
+
+  const body = el.querySelector('.app-view-body')
+  body.innerHTML = ''
+  body.classList.toggle('swipe', mode === 'swipe')
+
+  if (!selected.length) {
+    body.innerHTML = '<div class="app-view-empty">No apps selected — use <b>+ Apps</b> to add apps from this device.</div>'
+    return
+  }
+
+  const slides = document.createElement('div')
+  slides.className = 'app-slides ' + (mode === 'swipe' ? 'swipe-mode' : 'grid-mode')
+
+  selected.forEach(app => {
+    const isActive = app.package === activePkg
+    const slide = document.createElement('div')
+    slide.className = 'app-slide' + (isActive ? ' active' : '')
+    slide.onclick = () => activateApp(app.package)
+
+    const screen = document.createElement('div')
+    screen.className = 'app-slide-screen'
+    const snap = appSnapshots[serial][app.package]
+    if (isActive) {
+      screen.appendChild(liveCanvas)
+    } else if (snap) {
+      const img = document.createElement('img')
+      img.src = snap
+      screen.appendChild(img)
+    } else {
+      const ph = document.createElement('div')
+      ph.className = 'app-slide-placeholder'
+      ph.textContent = 'Tap to open'
+      screen.appendChild(ph)
+    }
+    const badge = document.createElement('div')
+    badge.className = 'app-slide-badge'
+    badge.textContent = isActive ? 'live' : (snap ? 'snapshot' : 'not opened')
+    screen.appendChild(badge)
+
+    const title = document.createElement('div')
+    title.className = 'app-slide-title'
+    const name = document.createElement('span')
+    name.textContent = appLabel(app.package)
+    name.title = app.package
+    const remove = document.createElement('button')
+    remove.className = 'app-slide-remove'
+    remove.innerHTML = '&times;'
+    remove.title = 'Remove from App View'
+    remove.onclick = (e) => { e.stopPropagation(); removeAppFromView(app.package) }
+    const resume = document.createElement('button')
+    resume.className = 'spotify-toggle'
+    resume.dataset.pkg = app.package
+    resume.innerHTML = '\u266B Resume'
+    resume.title = `Keep ${appLabel(app.package)} playing`
+    resume.onclick = (e) => { e.stopPropagation(); toggleSpotify(serial, resume, app) }
+    title.append(name, resume, remove)
+
+    slide.append(screen, title)
+    slides.appendChild(slide)
+  })
+  body.appendChild(slides)
+  applyResumeState(serial)
+
+  if (mode === 'swipe') {
+    const idx = Math.max(0, selected.findIndex(a => a.package === activePkg))
+    slides.scrollLeft = idx * slides.clientWidth
+    // Activate whichever slide the user settles on
+    slides.addEventListener('scroll', () => {
+      clearTimeout(appView.scrollTimer)
+      appView.scrollTimer = setTimeout(() => {
+        const i = Math.round(slides.scrollLeft / slides.clientWidth)
+        if (selected[i]) activateApp(selected[i].package)
+      }, 150)
+    })
+
+    const dots = document.createElement('div')
+    dots.className = 'app-view-dots'
+    selected.forEach((app, i) => {
+      const dot = document.createElement('span')
+      dot.className = i === idx ? 'active' : ''
+      dot.title = appLabel(app.package)
+      dot.onclick = () => activateApp(app.package)
+      dots.appendChild(dot)
+    })
+    body.appendChild(dots)
+
+    if (selected.length > 1) {
+      const prev = document.createElement('button')
+      prev.className = 'app-view-nav prev'
+      prev.innerHTML = '&#8249;'
+      prev.onclick = () => stepApp(-1)
+      const next = document.createElement('button')
+      next.className = 'app-view-nav next'
+      next.innerHTML = '&#8250;'
+      next.onclick = () => stepApp(1)
+      el.append(prev, next)
+    }
+  }
+}
+
+function closeAppPicker() {
+  document.querySelectorAll('.app-picker').forEach(p => p.remove())
+}
+
+async function toggleAppPicker(btn) {
+  if (document.querySelector('.app-picker')) return closeAppPicker()
+  const picker = document.createElement('div')
+  picker.className = 'app-picker'
+  const rect = btn.getBoundingClientRect()
+  picker.style.top = (rect.bottom + 4) + 'px'
+  picker.style.left = Math.min(rect.left, window.innerWidth - 290) + 'px'
+  picker.innerHTML = `
+    <div class="app-picker-top">
+      <input type="text" placeholder="Search apps...">
+      <button class="toolbar-btn" title="Rescan the apps installed for the device's active user">&#8635; Rescan</button>
+    </div>
+    <div class="app-picker-list"></div>`
+  picker.onclick = (e) => e.stopPropagation()
+  document.body.appendChild(picker)
+
+  const search = picker.querySelector('input')
+  const list = picker.querySelector('.app-picker-list')
+  const { serial } = appView
+  search.focus()
+
+  const showMessage = (text) => {
+    list.innerHTML = ''
+    const item = document.createElement('div')
+    item.className = 'app-picker-item'
+    item.textContent = text
+    list.appendChild(item)
+  }
+
+  const renderList = () => {
+    if (!appView || !appView.installed) return
+    const q = search.value.toLowerCase()
+    list.innerHTML = ''
+    appView.installed
+      .filter(a => !q || a.package.toLowerCase().includes(q) || appLabel(a.package).toLowerCase().includes(q))
+      .forEach(a => {
+        const item = document.createElement('label')
+        item.className = 'app-picker-item'
+        const cb = document.createElement('input')
+        cb.type = 'checkbox'
+        cb.checked = appView.selected.some(s => s.package === a.package)
+        cb.onchange = () => {
+          if (cb.checked) appView.selected.push(a)
+          else appView.selected = appView.selected.filter(s => s.package !== a.package)
+          if (!cb.checked && appView.activePkg === a.package) appView.activePkg = null
+          saveAppSelection(serial, appView.selected)
+          renderAppView()
+        }
+        const text = document.createElement('div')
+        text.innerHTML = `${escapeAttr(appLabel(a.package))}<small>${escapeAttr(a.package)}</small>`
+        item.append(cb, text)
+        list.appendChild(item)
+      })
+  }
+
+  const scan = async () => {
+    showMessage('scanning device apps...')
+    try {
+      const res = await fetch(`/healer/api/apps/${encodeURIComponent(serial)}`)
+      if (!res.ok) throw new Error((await res.json()).error || res.statusText)
+      const apps = await res.json()
+      if (!appView || appView.serial !== serial) return
+      appView.installed = apps
+      renderList()
+    } catch (err) {
+      showMessage('Failed to load apps: ' + err.message)
+    }
+  }
+
+  picker.querySelector('.app-picker-top button').onclick = scan
+  search.oninput = renderList
+  if (appView.installed) renderList()
+  else scan()
 }
 
 async function init() {
@@ -1685,6 +2347,7 @@ window.addEventListener("beforeunload", () => {
 
 document.addEventListener('click', (e) => {
   closePickers()
+  closeAppPicker()
   // Close info panel if clicking outside it
   if (currentInfoPanel && !e.target.closest('.info-panel') && !e.target.closest('.info-btn') && !e.target.closest('.label-nick')) {
     closeInfoPanel()
@@ -1698,6 +2361,14 @@ document.addEventListener('click', (e) => {
 // Close info panel on Escape key
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && currentInfoPanel) closeInfoPanel()
+})
+
+// App View keyboard: Esc closes, arrows switch apps
+document.addEventListener('keydown', (e) => {
+  if (!appView || e.target.matches('input, select')) return
+  if (e.key === 'Escape') closeAppView()
+  else if (e.key === 'ArrowRight') stepApp(1)
+  else if (e.key === 'ArrowLeft') stepApp(-1)
 })
 
 init()
