@@ -6,6 +6,15 @@ stack uses a private bridge network and explicit port mappings.
 
 For Linux clients use `CLIENT_INSTALL.md` instead.
 
+> **Windows: use the installer.** Run `OpenSTF-Setup-<version>.exe` from
+> your vendor. It checks for Docker Desktop, downloads adb, asks for your
+> access token and license file, pulls the images, starts the stack and sets
+> it to start at logon. If you don't have a license yet, it shows this
+> computer's machine code to send your vendor; add the license later from
+> **Start Menu > OpenSTF > Install license file**. **Start Menu > OpenSTF >
+> Diagnostics** runs the checks in `scripts/windows-preflight.ps1`. The
+> manual steps below are for macOS, or for troubleshooting.
+
 ## Known limitations on Mac/Windows
 
 - **USB pass-through into containers is not supported by Docker Desktop.**
@@ -77,19 +86,36 @@ Edit `.env` and set, e.g.:
 ```env
 PUBLIC_IP=192.168.1.50
 STF_IMAGE_TAG=latest
-LICENSE_API_URL=https://openstf-license.<vendor>.workers.dev/verify
-LICENSE_KEY=<your unique key>
-LICENSE_PUBLIC_KEY=<base64 public key>
 ```
-
-The three `LICENSE_*` values come from your vendor. Without them, the
-OpenSTF services will refuse to start. The cached license token lives in
-the `license-cache` Docker volume and grants a 7-day grace period if the
-license API is unreachable.
 
 Optional: Grafana SMTP, same vars as the Linux install.
 
-## 4. Bring up the stack
+## 4. Install your license
+
+OpenSTF is licensed per machine. The license file only works on the machine
+it was issued for and stops working on its expiry date.
+
+Get this machine's code (the images must already be pulled):
+
+```bash
+docker compose -f docker-compose.client.bridge.yml pull
+docker compose -f docker-compose.client.bridge.yml run --rm --no-deps spotify-healer node loader.js --machine-code
+```
+
+Send the printed code to your vendor and save the license file they send
+back as `license/license.json` next to your compose file. Without it, the
+OpenSTF services refuse to start and log this machine's code. The license is
+checked locally — no internet connection is needed.
+
+> **Important:** on Mac/Windows the license is bound to Docker Desktop's
+> internal engine ID. **Resetting Docker Desktop to factory defaults,
+> purging its data, or reinstalling it changes that ID** and the license
+> stops working — you'll need a new one from your vendor. Normal Docker
+> Desktop updates and restarts are fine.
+
+On Windows, `scripts/windows-preflight.ps1` checks the license setup.
+
+## 5. Bring up the stack
 
 ```bash
 docker compose -f docker-compose.client.bridge.yml --env-file .env up -d
@@ -103,7 +129,7 @@ docker compose -f docker-compose.client.bridge.yml ps
 
 The first start downloads images from GHCR; expect a few minutes.
 
-## 5. Access the UI
+## 6. Access the UI
 
 - Portal: `http://localhost/`
 - Device wall: `http://localhost/wall`
@@ -129,6 +155,8 @@ docker compose -f docker-compose.client.bridge.yml up -d
 | Device screens never load | Provider port range (7400–7500) not reachable from your browser | Confirm those ports are mapped (`docker port stf`) and not blocked locally |
 | Healer/monitor metrics empty | ADB_HOST env var ignored | Confirm `extra_hosts: host.docker.internal:host-gateway` is present in your compose |
 | `host.docker.internal` not resolving in container | Older Docker Desktop or Linux Docker without `host-gateway` | Upgrade Docker Desktop ≥ 20.10, or on Linux ensure compose has `extra_hosts` |
+| Service log: `license was issued for a different machine` | Docker Desktop was reset/reinstalled, or the license was copied from another machine | Send the machine code from the log to your vendor for a new license |
+| Service log: `system clock is earlier than the last recorded run` | System date set backwards | Correct the system clock |
 | Web UI is slow / streams drop | Docker Desktop VM resource limits | Increase VM CPU/memory in Docker Desktop settings |
 
 ## What's untested on this branch
