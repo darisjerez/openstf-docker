@@ -16,6 +16,8 @@ async function getConn() {
   })
 }
 
+// Returns true once the table exists. On a fresh install STF may not have
+// created the `stf` database yet, so the caller retries until it has.
 async function ensureTable() {
   let conn
   try {
@@ -25,10 +27,18 @@ async function ensureTable() {
       await r.tableCreate(TABLE, { primaryKey: 'serial' }).run(conn)
       console.log('Created table:', TABLE)
     }
+    return true
   } catch (err) {
-    console.error('Failed to ensure table:', err.message)
+    console.error('Failed to ensure table (retrying in 10s):', err.message)
+    return false
   } finally {
     if (conn) await conn.close()
+  }
+}
+
+async function ensureTableWithRetry() {
+  while (!(await ensureTable())) {
+    await new Promise(resolve => setTimeout(resolve, 10000))
   }
 }
 
@@ -95,9 +105,7 @@ app.put('/api/device-info/:serial', async (req, res) => {
   }
 })
 
-;(async () => {
-  await ensureTable()
-  app.listen(PORT, () => {
-    console.log('Device info service running on :' + PORT)
-  })
-})()
+app.listen(PORT, () => {
+  console.log('Device info service running on :' + PORT)
+})
+ensureTableWithRetry()

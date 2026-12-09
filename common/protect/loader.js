@@ -12,11 +12,14 @@ const PUBLIC_KEY_B64 = __OPENSTF_PUBLIC_KEY__
 
 const LICENSE_FILE = '/license/license.json'
 const STATE_DIR = '/license-state'
-const ID_SOURCES = [
-  ['dmi', '/sys/class/dmi/id/product_uuid'],    // hardware UUID (Linux hosts)
-  ['machine-id', '/host-id/machine-id'],         // host /etc/machine-id (Linux compose)
-  ['engine-id', '/host-id/engine-id']            // Docker engine ID (Docker Desktop compose)
+// Linux compose: hardware UUID + host /etc/machine-id
+const LINUX_ID_SOURCES = [
+  ['dmi', '/sys/class/dmi/id/product_uuid'],
+  ['machine-id', '/host-id/machine-id']
 ]
+// Docker Desktop compose: the engine ID only. It lives on Docker's data disk;
+// the Docker Desktop VM's hardware UUID is not guaranteed to survive restarts.
+const ENGINE_ID_FILE = '/host-id/engine-id'
 const CLOCK_TOLERANCE = 24 * 3600            // seconds the clock may move backwards
 const RECHECK_INTERVAL = 6 * 3600 * 1000
 const WARN_DAYS = 30
@@ -27,14 +30,19 @@ function fail(msg, machineCode) {
   process.exit(1)
 }
 
-function readMachineCode() {
-  const sources = []
-  for (const [name, file] of ID_SOURCES) {
-    try {
-      const value = fs.readFileSync(file, 'utf8').trim()
-      if (value) sources.push([name, value])
-    } catch { /* source not present on this platform */ }
+function readId(file) {
+  try {
+    return fs.readFileSync(file, 'utf8').trim()
+  } catch {
+    return ''  // source not present on this platform
   }
+}
+
+function readMachineCode() {
+  const engineId = readId(ENGINE_ID_FILE)
+  const sources = engineId
+    ? [['engine-id', engineId]]
+    : LINUX_ID_SOURCES.map(([name, file]) => [name, readId(file)]).filter(([, value]) => value)
   if (!sources.length) fail('no machine identity available — check the host-id volume mounts in docker-compose')
   return core.machineCodeFromSources(sources)
 }
