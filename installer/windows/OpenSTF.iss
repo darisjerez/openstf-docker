@@ -29,6 +29,8 @@ WizardStyle=modern
 ShowLanguageDialog=yes
 UninstallDisplayName=OpenSTF Device Farm
 CloseApplications=no
+SetupIconFile=openstf.ico
+UninstallDisplayIcon={app}\openstf.ico
 
 [Languages]
 Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
@@ -43,6 +45,7 @@ Source: "..\..\scripts\windows-autostart.ps1"; DestDir: "{app}\scripts"; Flags: 
 Source: "..\..\scripts\windows-preflight.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
 Source: "setup.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
 Source: "install-license.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
+Source: "openstf.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Dirs]
 Name: "{app}\license"
@@ -52,11 +55,11 @@ Name: "{app}\logs"
 Filename: "{app}\OpenSTF.url"; Section: "InternetShortcut"; Key: "URL"; String: "http://localhost/"
 
 [Icons]
-Name: "{group}\OpenSTF"; Filename: "{app}\OpenSTF.url"
+Name: "{group}\OpenSTF"; Filename: "{app}\OpenSTF.url"; IconFilename: "{app}\openstf.ico"
 Name: "{group}\{cm:InstallLicense}"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\scripts\install-license.ps1"" -Lang {language}"; WorkingDir: "{app}"
 Name: "{group}\{cm:Diagnostics}"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -NoExit -File ""{app}\scripts\windows-preflight.ps1"""; WorkingDir: "{app}"
 Name: "{group}\{cm:UninstallProgram,OpenSTF}"; Filename: "{uninstallexe}"
-Name: "{userdesktop}\OpenSTF"; Filename: "{app}\OpenSTF.url"; Tasks: desktopicon
+Name: "{userdesktop}\OpenSTF"; Filename: "{app}\OpenSTF.url"; IconFilename: "{app}\openstf.ico"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\OpenSTF.url"; Description: "{cm:OpenNow}"; Flags: postinstall shellexec nowait skipifsilent; Check: IsReady
@@ -109,8 +112,8 @@ en.LicFilter=License file (*.json)|*.json|All files (*.*)|*.*
 es.LicFilter=Archivo de licencia (*.json)|*.json|Todos los archivos (*.*)|*.*
 en.Running=Setting up OpenSTF - follow the progress in the console window (downloading images can take several minutes)...
 es.Running=Configurando OpenSTF - siga el progreso en la ventana de consola (la descarga de imágenes puede tardar varios minutos)...
-en.FinishReady=OpenSTF is installed and running.%n%nOpen it from the Start Menu or at http://localhost/
-es.FinishReady=OpenSTF está instalado y en funcionamiento.%n%nÁbralo desde el Menú Inicio o en http://localhost/
+en.FinishReady=OpenSTF is installed and running.%n%nOpen it from the OpenSTF shortcut on the desktop or in the Start Menu.
+es.FinishReady=OpenSTF está instalado y en funcionamiento.%n%nÁbralo desde el acceso directo OpenSTF del escritorio o del Menú Inicio.
 en.FinishNeedsLicense=OpenSTF is installed but needs a license to run.%n%nSend this machine code to your vendor (already copied to the clipboard):%n%n%1%n%nWhen you receive the license file, open Start Menu > OpenSTF > Install license file.
 es.FinishNeedsLicense=OpenSTF está instalado pero necesita una licencia para funcionar.%n%nEnvíe este código de máquina a su proveedor (ya está copiado al portapapeles):%n%n%1%n%nCuando reciba el archivo de licencia, abra Menú Inicio > OpenSTF > Instalar licencia.
 en.FinishLicenseError=OpenSTF is installed but the license was not accepted:%n%n%1%n%nSend this machine code to your vendor for a new license (copied to the clipboard):%n%n%2%n%nThen open Start Menu > OpenSTF > Install license file.

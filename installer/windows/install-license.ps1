@@ -39,7 +39,7 @@ $detail = if (Test-Path $detailFile) { (Get-Content $detailFile -Raw).Trim() } e
 switch ($status) {
   "ready" {
     Show (T "License installed. OpenSTF is running." "Licencia instalada. OpenSTF está funcionando.") "Information"
-    Start-Process "http://localhost/"
+    Start-Process (Join-Path $installDir "OpenSTF.url")
   }
   "license-error" {
     $reason = ($detail -split "`n")[0]

@@ -86,6 +86,9 @@ try {
       if ($_ -match "^\s*([A-Z_]+)\s*=\s*(.*)$") { $vars[$matches[1]] = $matches[2].Trim() }
     }
   }
+  # Keep the address chosen at install time (e.g. a Tailscale IP) on re-runs
+  # such as "Install license file" - only auto-detect on first install.
+  if (-not $PublicIp -and $vars["PUBLIC_IP"]) { $PublicIp = $vars["PUBLIC_IP"] }
   if (-not $PublicIp) {
     # LAN address of the interface that has the default route
     $route = Get-NetRoute -DestinationPrefix "0.0.0.0/0" -ErrorAction SilentlyContinue | Sort-Object RouteMetric | Select-Object -First 1
@@ -98,6 +101,10 @@ try {
   $vars["STF_IMAGE_TAG"] = $ImageTag
   ($vars.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) | Set-Content -Path $envFile -Encoding ASCII -ErrorAction Stop
   Write-Host "PUBLIC_IP=$($vars['PUBLIC_IP'])  STF_IMAGE_TAG=$ImageTag"
+  # STF only accepts logins on the address it was started with, so shortcuts
+  # must use PUBLIC_IP rather than localhost
+  $appUrl = "http://$($vars['PUBLIC_IP'])/"
+  Set-Content -Path (Join-Path $InstallDir "OpenSTF.url") -Value "[InternetShortcut]`r`nURL=$appUrl" -Encoding ASCII
 
   # --- 4. GHCR login --------------------------------------------------------
   if ($TokenFile -and (Test-Path $TokenFile)) {
@@ -167,7 +174,7 @@ try {
   if ("$licenseLine" -match "^\[license\] ok") {
     Finish "ready" "$licenseLine"
     Write-Host ""
-    Write-Host (T "OpenSTF is running: http://localhost/" "OpenSTF está funcionando: http://localhost/") -ForegroundColor Green
+    Write-Host (T "OpenSTF is running: $appUrl" "OpenSTF está funcionando: $appUrl") -ForegroundColor Green
     exit 0
   }
   # License rejected (wrong machine, expired, ...): stop crash-looping services
