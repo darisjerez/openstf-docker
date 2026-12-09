@@ -9,7 +9,5 @@ docker-compose*.yml
 CLIENT_INSTALL*.md
 roadmap.md
 licensing
-grafana/dashboards
 scripts
 envs
-prometheus*.yml

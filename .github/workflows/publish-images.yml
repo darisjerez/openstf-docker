@@ -25,9 +25,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: openstf-exporter
-            context: .
-            dockerfile: exporter/Dockerfile
           - name: openstf-healer
             context: .
             dockerfile: healer/Dockerfile

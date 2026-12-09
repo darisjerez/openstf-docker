@@ -39,9 +39,6 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 Source: "..\..\docker-compose.client.bridge.yml"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\prometheus-bridge.yml"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\grafana\provisioning\*"; DestDir: "{app}\grafana\provisioning"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\..\grafana\dashboards\*"; DestDir: "{app}\grafana\dashboards"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\..\scripts\windows-autostart.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
 Source: "..\..\scripts\windows-preflight.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
 Source: "setup.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
@@ -69,7 +66,7 @@ Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Fil
 Filename: "docker.exe"; Parameters: "compose -f ""{app}\docker-compose.client.bridge.yml"" --env-file ""{app}\.env"" down"; WorkingDir: "{app}"; Flags: runhidden; RunOnceId: "StackDown"
 
 [UninstallDelete]
-; Data volumes (database, Grafana, license state) and license\ are kept for reinstalls
+; Data volumes (database, license state) and license\ are kept for reinstalls
 Type: filesandordirs; Name: "{app}\platform-tools"
 Type: filesandordirs; Name: "{app}\logs"
 Type: files; Name: "{app}\.env"

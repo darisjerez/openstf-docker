@@ -52,25 +52,6 @@ services:
       - ./wall/icons:/usr/share/nginx/html/icons
     restart: unless-stopped
 
-  stf-exporter:
-    image: node:18
-    container_name: stf-exporter
-    working_dir: /app
-    volumes:
-      - ./exporter:/app
-    command: sh -c "npm install && node stf-exporter.js"
-    depends_on:
-      - rethinkdb
-    network_mode: host
-    ports:
-      - "9105:9105"
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://127.0.0.1:9105/metrics"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-    restart: unless-stopped
-
   spotify-healer:
     image: node:18-alpine
     container_name: spotify-healer
@@ -105,18 +86,6 @@ services:
       retries: 3
     restart: unless-stopped
 
-  resource-monitor:
-    image: node:18-alpine
-    container_name: resource-monitor
-    working_dir: /app
-    volumes:
-      - ./monitor:/app
-    command: sh -c "npm install && node resource-monitor.js"
-    network_mode: host
-    ports:
-      - "9108:9108"
-    restart: unless-stopped
-
   device-info:
     image: node:18-alpine
     container_name: device-info
@@ -131,45 +100,5 @@ services:
       - "9109:9109"
     restart: unless-stopped
 
-  prometheus:
-    image: prom/prometheus
-    container_name: prometheus
-    network_mode: host
-    volumes:
-      - ./prometheus.yml:/etc/prometheus/prometheus.yml
-    ports:
-      - "9090:9090"
-    healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:9090/-/healthy"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-    restart: unless-stopped
-
-  grafana:
-    image: grafana/grafana
-    container_name: grafana
-    ports:
-      - "3000:3000"
-    volumes:
-    - grafana-data:/var/lib/grafana
-    - ./grafana/provisioning:/etc/grafana/provisioning
-    - ./grafana/dashboards:/var/lib/grafana/dashboards
-    environment:
-    - GF_SMTP_ENABLED=true
-    - GF_SMTP_HOST=smtp.zoho.com:587
-    - GF_SMTP_USER=dj@digitalpathrd.com
-    - GF_SMTP_PASSWORD=K28QFfVLZvtq
-    - GF_SMTP_FROM_ADDRESS=dj@digitalpathrd.com
-    - GF_SMTP_FROM_NAME=STF Monitor
-    - GF_SMTP_SKIP_VERIFY=false
-    - GF_SERVER_ROOT_URL=http://%(domain)s/grafana/
-    - GF_SERVER_SERVE_FROM_SUB_PATH=true
-    - GF_SECURITY_ALLOW_EMBEDDING=true
-    - GF_AUTH_ANONYMOUS_ENABLED=true
-    - GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer
-    restart: unless-stopped
-
 volumes:
   rethinkdb-data:
-  grafana-data:

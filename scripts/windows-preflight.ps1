@@ -78,7 +78,7 @@ if (-not $adbExe) {
 
 # --- Ports ----------------------------------------------------------------
 Section "Ports"
-$ports = @(80, 3000, 7100, 7110, 9090, 9105, 9106, 9107, 9108, 9109)
+$ports = @(80, 7100, 7110, 9106, 9107, 9109)
 $rangeLo = 7400; $rangeHi = 7500
 
 $excluded = @()
@@ -178,13 +178,9 @@ if ($Start) {
     "Portal"        = "http://localhost/"
     "Wall"          = "http://localhost/wall/"
     "STF"           = "http://localhost:7100/"
-    "Exporter"      = "http://localhost:9105/metrics"
     "Healer"        = "http://localhost:9106/metrics"
     "Device mon"    = "http://localhost:9107/metrics"
-    "Resource mon"  = "http://localhost:9108/metrics"
     "Device info"   = "http://localhost:9109/api/device-info"
-    "Prometheus"    = "http://localhost:9090/-/healthy"
-    "Grafana"       = "http://localhost:3000/api/health"
   }
   foreach ($name in $urls.Keys) {
     try {

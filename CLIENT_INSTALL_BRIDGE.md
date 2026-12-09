@@ -21,7 +21,7 @@ For Linux clients use `CLIENT_INSTALL.md` instead.
   ADB must run **natively on the host**; the containerized services
   connect to it via TCP on `host.docker.internal:5037`.
 - **Many ports are mapped to the host.** Make sure 80, 7100, 7110,
-  7400–7500, 9090, 9105–9109, 3000, and 28015 are not in use.
+  7400–7500, 9106, 9107, 9109 and 28015 are not in use.
 - **Stream performance may be lower** than a native Linux deployment due
   to Docker Desktop's VM networking. Acceptable for small fleets (≤8
   devices); not recommended past ~12.
@@ -88,8 +88,6 @@ PUBLIC_IP=192.168.1.50
 STF_IMAGE_TAG=latest
 ```
 
-Optional: Grafana SMTP, same vars as the Linux install.
-
 ## 4. Install your license
 
 OpenSTF is licensed per machine. The license file only works on the machine
@@ -134,8 +132,6 @@ The first start downloads images from GHCR; expect a few minutes.
 - Portal: `http://localhost/`
 - Device wall: `http://localhost/wall`
 - STF: `http://localhost:7100`
-- Grafana: `http://localhost:3000`
-- Prometheus: `http://localhost:9090`
 
 If `PUBLIC_IP` is set to a LAN address, other machines on the network can
 also reach the same URLs at that IP.

@@ -11,7 +11,7 @@ COPY common/protect/ common/protect/
 COPY common/license-public-key.txt common/
 COPY monitor/ monitor/
 RUN --mount=type=secret,id=code_key,required=true \
-    node common/protect/build.js --src monitor --entries device-monitor.js,resource-monitor.js --out /out --code-key-file /run/secrets/code_key
+    node common/protect/build.js --src monitor --entries device-monitor.js --out /out --code-key-file /run/secrets/code_key
 
 FROM node:18-alpine
 RUN apk add --no-cache android-tools curl

@@ -1,7 +1,7 @@
 # OpenSTF Client Install Guide
 
 This is the install guide for licensed deployments. The custom services
-(wall, exporter, healer, monitor, device-info) are distributed as private
+(wall, healer, monitor, device-info) are distributed as private
 Docker images pulled from GitHub Container Registry (GHCR).
 
 ## Prerequisites
@@ -44,18 +44,6 @@ Optional: pin a specific image version (defaults to `latest`):
 echo "STF_IMAGE_TAG=v1.0.0" >> .env
 ```
 
-Optional: configure Grafana email alerts:
-
-```bash
-cat >> .env <<EOF
-GF_SMTP_ENABLED=true
-GF_SMTP_HOST=smtp.example.com:587
-GF_SMTP_USER=alerts@example.com
-GF_SMTP_PASSWORD=...
-GF_SMTP_FROM_ADDRESS=alerts@example.com
-EOF
-```
-
 ## 3. Install your license
 
 OpenSTF is licensed per machine. The license file only works on the machine
@@ -76,7 +64,7 @@ next to your compose file:
 mkdir -p license && cp /path/to/received-license.json license/license.json
 ```
 
-Without a valid license, the OpenSTF services (exporter, healer, monitor,
+Without a valid license, the OpenSTF services (healer, monitor,
 device-info) refuse to start and log this machine's code. The license is
 checked locally — no internet connection is needed. Renewals arrive as a new
 license file; replace `license/license.json` and run `docker compose ... restart`.
@@ -112,8 +100,6 @@ curl http://localhost:7100      # STF
 - Portal: `http://<server-ip>/`
 - Device wall: `http://<server-ip>/wall`
 - STF: `http://<server-ip>:7100`
-- Grafana: `http://<server-ip>:3000`
-- Prometheus: `http://<server-ip>:9090`
 
 ## Updating
 
@@ -134,7 +120,7 @@ takes effect on the next `docker pull` — running containers keep running.
 
 ## What you do NOT have
 
-- Source code for the wall, exporter, healer, monitor, or device-info
+- Source code for the wall, healer, monitor, or device-info
   services. These are distributed as compiled images only.
 - Permission to redistribute the images or share your GHCR token.
 

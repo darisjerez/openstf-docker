@@ -168,7 +168,6 @@
 <div class="tabs">
   <div class="tab active" data-target="wall">Wall</div>
   <div class="tab" data-target="stf">STF Panel</div>
-  <div class="tab" data-target="grafana">Grafana</div>
   <div class="refresh-btn" id="refresh-btn" title="Reload current tab">&#8635;</div>
   <div class="settings-btn" id="settings-btn">&#9881;<div class="settings-dropdown" id="settings-dropdown"></div></div>
 </div>
@@ -176,7 +175,6 @@
 <div class="frame-container">
   <iframe id="frame-wall" class="active" src="/wall"></iframe>
   <iframe id="frame-stf"></iframe>
-  <iframe id="frame-grafana"></iframe>
 </div>
 
 <script>
@@ -188,19 +186,20 @@ if (window.self !== window.top) {
 
 const sources = {
   wall: '/wall',
-  stf: '/stf/',
-  grafana: '/grafana/'
+  stf: '/stf/'
 };
 
 const loaded = { wall: true };
 
-const allTabs = ['wall', 'stf', 'grafana'];
+const allTabs = ['wall', 'stf'];
 const TAB_VIS_KEY = 'portal_visible_tabs';
 
 function getVisibleTabs() {
   try {
+    // Ignore tabs that no longer exist (e.g. the removed Grafana tab)
     const stored = JSON.parse(localStorage.getItem(TAB_VIS_KEY));
-    if (Array.isArray(stored) && stored.length > 0) return stored;
+    const known = Array.isArray(stored) ? stored.filter(t => allTabs.includes(t)) : [];
+    if (known.length > 0) return known;
   } catch (e) {}
   return [...allTabs];
 }
