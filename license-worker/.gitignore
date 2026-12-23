@@ -1,6 +1,0 @@
-node_modules
-.wrangler
-.dev.vars
-*.log
-keys.local.txt
-admin-token.local.txt

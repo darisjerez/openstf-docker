@@ -1,3 +1,11 @@
 .env
 .claude
 claude.md
+
+# Offline licensing secrets (also covered by licensing/.gitignore)
+licensing/keys/
+licensing/licenses/
+# Local loader test builds
+common/protect/node_modules/
+# Compiled Windows installers
+installer/windows/Output/

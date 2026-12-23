@@ -1,6 +1,6 @@
 # OpenSTF Device Farm
 
-A Docker Compose setup for running [STF (Smartphone Test Farm)](https://github.com/DeviceFarmer/stf) on a physical Ubuntu server with USB-connected Android devices. Includes a live device wall, monitoring stack (Prometheus + Grafana), Spotify self-healing watcher, and CI/CD pipelines with dev/prod environments.
+A Docker Compose setup for running [STF (Smartphone Test Farm)](https://github.com/DeviceFarmer/stf) on a physical Ubuntu server with USB-connected Android devices. Includes a live device wall, Spotify self-healing watcher, and CI/CD pipelines with dev/prod environments.
 
 ## Architecture
 
@@ -20,15 +20,10 @@ A Docker Compose setup for running [STF (Smartphone Test Farm)](https://github.c
 │  │  │ :28015    │  │ :7100 │  │  portal) :80      │   │  │
 │  │  └───────────┘  └───────┘  └───────────────────┘   │  │
 │  │                                                      │  │
-│  │  ┌────────────┐  ┌────────────┐  ┌─────────┐       │  │
-│  │  │ Exporter   │  │ Prometheus │  │ Grafana │       │  │
-│  │  │ :9105      │  │ :9090      │  │ :3000   │       │  │
-│  │  └────────────┘  └────────────┘  └─────────┘       │  │
-│  │                                                      │  │
-│  │  ┌──────────────┐  ┌──────────────┐  ┌──────────┐  │  │
-│  │  │ Healer :9106 │  │ Monitor     │  │ Resource │  │  │
-│  │  │              │  │ :9107       │  │ :9108    │  │  │
-│  │  └──────────────┘  └──────────────┘  └──────────┘  │  │
+│  │  ┌──────────────┐  ┌──────────────┐  ┌─────────────┐│  │
+│  │  │ Healer :9106 │  │ Monitor      │  │ Device info ││  │
+│  │  │              │  │ :9107        │  │ :9109       ││  │
+│  │  └──────────────┘  └──────────────┘  └─────────────┘│  │
 │  └─────────────────────────────────────────────────────┘  │
 └───────────────────────────────────────────────────────────┘
 ```
@@ -80,19 +75,15 @@ For new devices, use the provisioning script to configure all required settings:
 |---------|-------------|-------------|------------|
 | **rethinkdb** | Database for STF | 8080 / 28015 | 8180 / 28115 |
 | **stf** | Device farm — device control, screen streaming | 7100 / 7110 | 7200 / 7210 |
-| **nginx** | Reverse proxy — portal, wall, STF, Grafana, healer | 80 | 8880 |
-| **stf-exporter** | Prometheus exporter — per-device online/offline metrics | 9105 | 9205 |
+| **nginx** | Reverse proxy — portal, wall, STF, healer | 80 | 8880 |
 | **device-monitor** | ADB device polling — battery, connectivity, auto-reconnect | 9107 | 9207 |
-| **resource-monitor** | Server resource metrics — CPU, RAM, disk, USB count | 9108 | 9208 |
-| **prometheus** | Metrics scraping and storage | 9090 | 9190 |
-| **grafana** | Dashboards and email alerts (Zoho SMTP) | 3000 | 3100 |
 | **spotify-healer** | Auto-restarts Spotify playback on devices via ADB | 9106 | 9206 |
 
 ## Deployment
 
 ### Environments
 
-Both dev and prod environments can run on the same server using a port offset strategy. Dev is infra-only (validates configs, dashboards, alerts) while prod owns all physical devices.
+Both dev and prod environments can run on the same server using a port offset strategy. Dev is infra-only (validates configs) while prod owns all physical devices.
 
 ```bash
 # Production (default)
@@ -166,7 +157,6 @@ Nginx serves a tabbed portal at `http://<server-ip>/` with three views:
 |-----|------|-------------|
 | **Wall** | `/wall` | Live device screen grid — streams all connected devices via WebSocket |
 | **STF Panel** | `/stf/` | Full STF web UI for device control and management |
-| **Grafana** | `/grafana/` | Monitoring dashboards |
 
 ### Device Wall
 
@@ -221,39 +211,13 @@ Every 4-6 minutes (randomized) per watched device, the healer runs:
 | `POST` | `/healer/api/find/:serial` | Flash device screen to locate it |
 | `GET` | `/healer/api/playlists` | View playlist pool |
 | `PUT` | `/healer/api/playlists` | Update playlist pool |
-| `GET` | `/healer/metrics` | Prometheus metrics |
+| `GET` | `/healer/metrics` | Metrics (Prometheus text format) |
 
-## Monitoring
+## Metrics
 
-### Grafana Dashboards
-
-| Dashboard | Panels |
-|-----------|--------|
-| **Spotify & Battery** | Battery gauge, battery over time, heal timeline, playback status table |
-| **System Health** | Scrape targets status, device online/offline, error rates, reconnect attempts, time since last heal |
-
-### Alerts (via Zoho SMTP)
-
-| Alert | Condition | Severity |
-|-------|-----------|----------|
-| Low Battery | < 15% for 5 min | Warning |
-| Critical Battery | < 10% for 2 min | Critical |
-| Device Offline | Offline > 5 min | Critical |
-| Healer Error Spike | > 3 errors in 10 min | Warning |
-| Scrape Target Down | `up == 0` for 2 min | Critical |
-| Spotify Heal Event | Any heal action | Info |
-
-### Prometheus Metrics
-
-All Node.js services expose `/metrics` endpoints with per-device labels `{serial, model}`:
-
-**STF Exporter (:9105):** `stf_devices_total`, `stf_devices_online`, `stf_device_online`, `stf_exporter_scrape_errors_total`
-
-**Healer (:9106):** `spotify_healer_watching`, `spotify_healer_playing`, `spotify_healer_heal_total`, `spotify_healer_errors_total{type}`, `spotify_healer_last_success_timestamp`
-
-**Device Monitor (:9107):** `device_online`, `device_battery_level`, `device_offline_streak`, `device_errors_total{type}`, `device_reconnect_attempts`
-
-**Resource Monitor (:9108):** `server_cpu_usage_percent`, `server_memory_usage_bytes`, `server_disk_usage_percent{mount}`, `server_usb_device_count`
+The healer (`:9106`) and device monitor (`:9107`) still expose `/metrics` in
+Prometheus text format with per-device `{serial, model}` labels, for ad-hoc
+checks. No Prometheus/Grafana stack ships with OpenSTF anymore.
 
 ## Key Files
 
@@ -264,19 +228,12 @@ All Node.js services expose `/metrics` endpoints with per-device labels `{serial
 | `envs/.env.prod` | Production port and volume config |
 | `envs/.env.dev` | Development port and volume config |
 | `.env` | `PUBLIC_IP` for the server |
-| `wall/portal.html` | Tabbed portal page (Wall, STF, Grafana) |
+| `wall/portal.html` | Tabbed portal page (Wall, STF) |
 | `wall/grid.html` | Device wall — live screen grid with labels, search, find, bulk actions |
 | `wall/nginx-prod.conf` | Nginx config for production ports |
 | `wall/nginx-dev.conf` | Nginx config for development ports |
-| `exporter/stf-exporter.js` | Prometheus exporter for STF device status |
 | `healer/spotify-healer.js` | Spotify self-healing watcher + find device endpoint |
 | `monitor/device-monitor.js` | ADB device polling, battery, auto-reconnect |
-| `monitor/resource-monitor.js` | Server CPU/RAM/disk/USB metrics |
-| `prometheus-prod.yml` | Production scrape targets |
-| `prometheus-dev.yml` | Development scrape targets |
-| `grafana/dashboards/spotify-battery.json` | Spotify & Battery dashboard |
-| `grafana/dashboards/system-health.json` | System Health dashboard |
-| `grafana/provisioning/alerting/alerts.yml` | Alert rules and contact points |
 | `scripts/deploy.sh` | Deploy helper (dev or prod) |
 | `scripts/smoke-test.sh` | Health check all endpoints |
 | `scripts/provision-device.sh` | Automated Android device setup |
@@ -318,7 +275,6 @@ Or run `./scripts/provision-device.sh <serial>` to automate post-connection setu
 | `/` | `portal.html` (static) | Tabbed portal page |
 | `/wall` | `grid.html` (static) | Device wall |
 | `/stf/` | STF `:7100` | STF web UI |
-| `/grafana/` | Grafana `:3000` | Grafana dashboards |
 | `/healer/` | Healer `:9106` | Spotify healer API |
 | `/monitor/` | Monitor `:9107` | Device monitor API |
 | `/screen/:port` | STF stream port | WebSocket screen streams |
@@ -394,7 +350,6 @@ docker compose down
 | Volume | Purpose |
 |--------|---------|
 | `rethinkdb-data` (prod: `stf-prod-rethinkdb-data`) | Persistent RethinkDB storage |
-| `grafana-data` (prod: `stf-prod-grafana-data`) | Persistent Grafana dashboards and settings |
 
 ## License
 

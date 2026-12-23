@@ -1,7 +1,7 @@
 # OpenSTF Client Install Guide
 
 This is the install guide for licensed deployments. The custom services
-(wall, exporter, healer, monitor, device-info) are distributed as private
+(wall, healer, monitor, device-info) are distributed as private
 Docker images pulled from GitHub Container Registry (GHCR).
 
 ## Prerequisites
@@ -38,39 +38,42 @@ cp .env.example .env
 sed -i "s/PUBLIC_IP=.*/PUBLIC_IP=$(hostname -I | awk '{print $1}')/" .env
 ```
 
-Your vendor will provide three license values — add them to `.env`:
-
-```env
-LICENSE_API_URL=https://openstf-license.<vendor>.workers.dev/verify
-LICENSE_KEY=<your unique key>
-LICENSE_PUBLIC_KEY=<base64 public key>
-```
-
-Without these, the OpenSTF services (exporter, healer, monitor,
-device-info) will refuse to start. The cached license token survives
-container restarts via the `license-cache` Docker volume; the services
-keep working for 7 days after the vendor's license API becomes
-unreachable.
-
 Optional: pin a specific image version (defaults to `latest`):
 
 ```bash
 echo "STF_IMAGE_TAG=v1.0.0" >> .env
 ```
 
-Optional: configure Grafana email alerts:
+## 3. Install your license
+
+OpenSTF is licensed per machine. The license file only works on the machine
+it was issued for and stops working on its expiry date.
+
+Get this machine's code (the images must already be pulled):
 
 ```bash
-cat >> .env <<EOF
-GF_SMTP_ENABLED=true
-GF_SMTP_HOST=smtp.example.com:587
-GF_SMTP_USER=alerts@example.com
-GF_SMTP_PASSWORD=...
-GF_SMTP_FROM_ADDRESS=alerts@example.com
-EOF
+docker compose -f docker-compose.client.yml pull
+docker compose -f docker-compose.client.yml run --rm --no-deps spotify-healer node loader.js --machine-code
 ```
 
-## 3. Start ADB on the host
+Send the printed code (e.g. `11FC-AC90-E75A-D452-65F9-2044-BC8C-30C6`) to
+your vendor. Save the license file they send back as `license/license.json`
+next to your compose file:
+
+```bash
+mkdir -p license && cp /path/to/received-license.json license/license.json
+```
+
+Without a valid license, the OpenSTF services (healer, monitor,
+device-info) refuse to start and log this machine's code. The license is
+checked locally — no internet connection is needed. Renewals arrive as a new
+license file; replace `license/license.json` and run `docker compose ... restart`.
+
+The machine code comes from this host's hardware ID and `/etc/machine-id`.
+Reinstalling the OS or replacing the motherboard changes it and requires a
+new license from your vendor.
+
+## 4. Start ADB on the host
 
 ```bash
 adb kill-server
@@ -78,7 +81,7 @@ adb -a nodaemon server start &
 adb devices -l
 ```
 
-## 4. Bring up the stack
+## 5. Bring up the stack
 
 ```bash
 docker compose -f docker-compose.client.yml --env-file .env up -d
@@ -92,13 +95,11 @@ curl http://localhost/healthz   # nginx
 curl http://localhost:7100      # STF
 ```
 
-## 5. Access the UI
+## 6. Access the UI
 
 - Portal: `http://<server-ip>/`
 - Device wall: `http://<server-ip>/wall`
 - STF: `http://<server-ip>:7100`
-- Grafana: `http://<server-ip>:3000`
-- Prometheus: `http://<server-ip>:9090`
 
 ## Updating
 
@@ -119,7 +120,7 @@ takes effect on the next `docker pull` — running containers keep running.
 
 ## What you do NOT have
 
-- Source code for the wall, exporter, healer, monitor, or device-info
+- Source code for the wall, healer, monitor, or device-info
   services. These are distributed as compiled images only.
 - Permission to redistribute the images or share your GHCR token.
 

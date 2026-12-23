@@ -191,11 +191,7 @@ app.get('/metrics', (req, res) => {
   res.send(lines.join('\n') + '\n')
 })
 
-const { checkLicense, startRefreshLoop } = require('./license-check')
-
 ;(async () => {
-  await checkLicense()
-  startRefreshLoop()
   pollDevices()
   setInterval(pollDevices, POLL_INTERVAL)
   app.listen(PORT, () => {

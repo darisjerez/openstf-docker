@@ -10,7 +10,13 @@ const ADB_GLOBAL_ARGS = [
   ...(process.env.ADB_PORT ? ['-P', process.env.ADB_PORT] : []),
 ]
 
-// State per device: { serial: { watching, spotifyRunning, spotifyPlaying, healCount, healsLaunched, healsPlaySent, lastHealAction, lastError, _timer, _healing } }
+const DEFAULT_PACKAGE = 'com.spotify.music'
+const DEFAULT_COMPONENT = 'com.spotify.music/.MainActivity'
+// Values end up inside an `adb shell` command string, so only allow plain identifiers.
+const PKG_RE = /^[A-Za-z0-9_.]+$/
+const COMPONENT_RE = /^[A-Za-z0-9_.]+\/[A-Za-z0-9_.$]+$/
+
+// State per device (one watched app per device): { serial: { package, component, watching, spotifyRunning, spotifyPlaying, healCount, healsLaunched, healsPlaySent, lastHealAction, lastError, _timer, _healing } }
 const devices = {}
 
 function adb(serial, args) {
@@ -35,10 +41,14 @@ async function healCycle(serial) {
       } catch (e) { /* retry next cycle */ }
     }
 
-    // Step 1: Is Spotify running?
+    const pkg = state.package
+    // Only media apps get play commands; other apps are just kept running
+    const isMediaApp = () => pkg === DEFAULT_PACKAGE || state.seenMediaSession
+
+    // Step 1: Is the app running?
     let pid = ''
     try {
-      pid = await adb(serial, ['shell', 'pidof', 'com.spotify.music'])
+      pid = await adb(serial, ['shell', 'pidof', pkg])
     } catch (e) {
       // pidof returns non-zero if process not found
     }
@@ -46,18 +56,24 @@ async function healCycle(serial) {
     state.spotifyRunning = pid.length > 0
 
     if (!state.spotifyRunning) {
-      // Spotify not running — launch it
-      state.lastHealAction = 'launched Spotify'
+      // App not running — launch it
+      state.lastHealAction = `launched ${pkg}`
       state.healCount++
       state.healsLaunched++
-      console.log(`[${serial}] Spotify not running — launching`)
-      await adb(serial, ['shell', 'am', 'start', '-n', 'com.spotify.music/.MainActivity'])
+      console.log(`[${serial}] ${pkg} not running — launching`)
+      if (state.component) {
+        await adb(serial, ['shell', 'am', 'start', '--user', 'current', '-n', state.component])
+      } else {
+        await adb(serial, ['shell', 'monkey', '-p', pkg, '-c', 'android.intent.category.LAUNCHER', '1'])
+      }
       await new Promise(r => setTimeout(r, 3000))
-      // Send play command after launch
-      await adb(serial, ['shell', 'input', 'keyevent', '126'])
-      state.spotifyPlaying = true // optimistic
+      if (isMediaApp()) {
+        // Send play command after launch
+        await adb(serial, ['shell', 'input', 'keyevent', '126'])
+        state.spotifyPlaying = true // optimistic
+      }
     } else {
-      // Step 2: Is Spotify playing?
+      // Step 2: Is it playing?
       let mediaDump = ''
       try {
         mediaDump = await adb(serial, ['shell', 'dumpsys', 'media_session'])
@@ -69,16 +85,17 @@ async function healCycle(serial) {
         return
       }
 
-      // Parse for Spotify session and check state=3 (playing)
-      const spotifySection = extractSpotifySession(mediaDump)
-      const isPlaying = spotifySection && /state=3/.test(spotifySection)
+      // Parse for the app's media session and check state=3 (playing)
+      const section = extractMediaSession(mediaDump, pkg)
+      if (section) state.seenMediaSession = true
+      const isPlaying = !!section && /state=3/.test(section)
       state.spotifyPlaying = isPlaying
 
-      if (!isPlaying) {
+      if (!isPlaying && isMediaApp()) {
         state.lastHealAction = 'sent play command'
         state.healCount++
         state.healsPlaySent++
-        console.log(`[${serial}] Spotify paused — sending play`)
+        console.log(`[${serial}] ${pkg} paused — sending play`)
         await adb(serial, ['shell', 'input', 'keyevent', '126'])
         state.spotifyPlaying = true // optimistic
       }
@@ -100,15 +117,15 @@ async function healCycle(serial) {
   }
 }
 
-function extractSpotifySession(dump) {
-  // Find the section for Spotify's media session
+function extractMediaSession(dump, pkg) {
+  // Find the section for the app's media session
   const lines = dump.split('\n')
   let inSpotify = false
   let section = []
   let braceDepth = 0
 
   for (const line of lines) {
-    if (line.includes('com.spotify.music') && !inSpotify) {
+    if (line.includes(pkg) && !inSpotify) {
       inSpotify = true
       section = [line]
       braceDepth = (line.match(/{/g) || []).length - (line.match(/}/g) || []).length
@@ -124,10 +141,19 @@ function extractSpotifySession(dump) {
   return inSpotify ? section.join('\n') : null
 }
 
-function startWatching(serial, duration) {
-  if (devices[serial] && devices[serial].watching) return devices[serial]
+function startWatching(serial, duration, pkg = DEFAULT_PACKAGE, component = null) {
+  if (!component && pkg === DEFAULT_PACKAGE) component = DEFAULT_COMPONENT
+  const existing = devices[serial]
+  if (existing && existing.watching) {
+    if (existing.package === pkg) return existing
+    // A device can only keep one app playing — switch the watcher to the new app
+    stopWatching(serial)
+  }
 
   const state = {
+    package: pkg,
+    component,
+    seenMediaSession: false,
     watching: true,
     spotifyRunning: false,
     spotifyPlaying: false,
@@ -170,7 +196,7 @@ function startWatching(serial, duration) {
     scheduleNext()
   }, stagger)
   devices[serial] = state
-  console.log(`[${serial}] watcher started (first cycle in ${Math.round(stagger / 1000)}s, interval: ${HEAL_INTERVAL_MIN/1000}–${HEAL_INTERVAL_MAX/1000}s, duration: ${duration ? duration / 1000 + 's' : 'infinite'})`)
+  console.log(`[${serial}] watcher started for ${pkg} (first cycle in ${Math.round(stagger / 1000)}s, interval: ${HEAL_INTERVAL_MIN/1000}–${HEAL_INTERVAL_MAX/1000}s, duration: ${duration ? duration / 1000 + 's' : 'infinite'})`)
   return state
 }
 
@@ -189,6 +215,8 @@ function stopWatching(serial) {
 function publicState(state) {
   if (!state) return null
   return {
+    package: state.package,
+    component: state.component,
     watching: state.watching,
     spotifyRunning: state.spotifyRunning,
     spotifyPlaying: state.spotifyPlaying,
@@ -227,8 +255,10 @@ app.get('/api/status', (req, res) => {
 
 // POST /api/watch/:serial — start watching
 app.post('/api/watch/:serial', (req, res) => {
-  const duration = (req.body && req.body.duration) || 0
-  const state = startWatching(req.params.serial, duration)
+  const { duration = 0, package: pkg, component } = req.body || {}
+  if (pkg && !PKG_RE.test(pkg)) return res.status(400).json({ error: 'invalid package' })
+  if (component && !COMPONENT_RE.test(component)) return res.status(400).json({ error: 'invalid component' })
+  const state = startWatching(req.params.serial, duration, pkg || DEFAULT_PACKAGE, component || null)
   res.json(publicState(state))
 })
 
@@ -278,6 +308,70 @@ app.post('/api/find/:serial', async (req, res) => {
   }
 })
 
+// ── App View: list / launch / foreground app ──
+// All app commands target the foreground Android user — devices can run several
+// users (one per Spotify account), and `cmd package` otherwise defaults to user 0.
+
+// GET /api/apps/:serial — launchable apps as [{ package, component }]
+app.get('/api/apps/:serial', async (req, res) => {
+  const serial = req.params.serial
+  try {
+    const out = await adb(serial, ['shell', 'cmd', 'package', 'query-activities', '--brief', '--user', 'current',
+      '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER']).catch(() => '')
+    const apps = new Map()
+    for (const line of out.split('\n')) {
+      const comp = line.trim()
+      if (!COMPONENT_RE.test(comp)) continue
+      const pkg = comp.split('/')[0]
+      if (!apps.has(pkg)) apps.set(pkg, comp)
+    }
+    // Older Android without query-activities: fall back to user-installed packages
+    if (apps.size === 0) {
+      const pkgs = await adb(serial, ['shell', 'pm', 'list', 'packages', '-3', '--user', 'current'])
+      for (const line of pkgs.split('\n')) {
+        const pkg = line.replace(/^package:/, '').trim()
+        if (PKG_RE.test(pkg)) apps.set(pkg, null)
+      }
+    }
+    const result = [...apps.entries()]
+      .map(([pkg, component]) => ({ package: pkg, component }))
+      .sort((a, b) => a.package.localeCompare(b.package))
+    res.json(result)
+  } catch (err) {
+    res.status(500).json({ error: err.message })
+  }
+})
+
+// POST /api/apps/:serial/launch — bring an app to the foreground (resumes its existing task)
+app.post('/api/apps/:serial/launch', async (req, res) => {
+  const serial = req.params.serial
+  const { package: pkg, component } = req.body || {}
+  if (!pkg || !PKG_RE.test(pkg)) return res.status(400).json({ error: 'invalid package' })
+  if (component && !COMPONENT_RE.test(component)) return res.status(400).json({ error: 'invalid component' })
+  try {
+    if (component) {
+      await adb(serial, ['shell', 'am', 'start', '--user', 'current', '-a', 'android.intent.action.MAIN',
+        '-c', 'android.intent.category.LAUNCHER', '-f', '0x10200000', '-n', component])
+    } else {
+      await adb(serial, ['shell', 'monkey', '-p', pkg, '-c', 'android.intent.category.LAUNCHER', '1'])
+    }
+    res.json({ ok: true, serial, package: pkg })
+  } catch (err) {
+    res.status(500).json({ error: err.message })
+  }
+})
+
+// GET /api/apps/:serial/current — package currently in the foreground
+app.get('/api/apps/:serial/current', async (req, res) => {
+  try {
+    const out = await adb(req.params.serial, ['shell', 'dumpsys', 'activity', 'activities'])
+    const m = out.match(/(?:mResumedActivity|topResumedActivity|ResumedActivity)[:=][^\n]*?\s([A-Za-z0-9_.]+)\/[A-Za-z0-9_.$]+/)
+    res.json({ package: m ? m[1] : null })
+  } catch (err) {
+    res.status(500).json({ error: err.message })
+  }
+})
+
 // GET /metrics — Prometheus metrics
 app.get('/metrics', (req, res) => {
   const lines = [
@@ -297,7 +391,7 @@ app.get('/metrics', (req, res) => {
 
   for (const [serial, state] of Object.entries(devices)) {
     const model = state.model || ''
-    const labels = `serial="${serial}",model="${model}"`
+    const labels = `serial="${serial}",model="${model}",app="${state.package}"`
     lines.push(`spotify_healer_watching{${labels}} ${state.watching ? 1 : 0}`)
     lines.push(`spotify_healer_playing{${labels}} ${state.spotifyPlaying ? 1 : 0}`)
     lines.push(`spotify_healer_heal_total{${labels}} ${state.healCount}`)
@@ -315,11 +409,7 @@ app.get('/metrics', (req, res) => {
   res.send(lines.join('\n') + '\n')
 })
 
-const { checkLicense, startRefreshLoop } = require('./license-check')
-
 ;(async () => {
-  await checkLicense()
-  startRefreshLoop()
   app.listen(PORT, () => {
     console.log(`Spotify Healer listening on :${PORT}`)
   })
