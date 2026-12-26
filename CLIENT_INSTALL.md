@@ -75,11 +75,35 @@ new license from your vendor.
 
 ## 4. Start ADB on the host
 
+Run ADB as a systemd service so it comes back after crashes and reboots, and
+starts before Docker. Replace `dj` with the user that owns `~/.android/adbkey`
+(the key your phones authorized).
+
 ```bash
-adb kill-server
-adb -a nodaemon server start &
+sudo tee /etc/systemd/system/adb.service >/dev/null <<'EOF'
+[Unit]
+Description=Android Debug Bridge
+After=network.target
+Before=docker.service
+
+[Service]
+User=dj
+Environment=HOME=/home/dj
+ExecStartPre=-/usr/bin/adb kill-server
+ExecStart=/usr/bin/adb -a nodaemon server start
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+EOF
+sudo systemctl daemon-reload && sudo systemctl enable --now adb.service
 adb devices -l
 ```
+
+The healer and monitor containers only connect to this server — they never
+start their own. If it is down, the monitor logs
+`host ADB server is not running` and the wall shows no devices.
 
 ## 5. Bring up the stack
 

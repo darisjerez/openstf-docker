@@ -36,7 +36,8 @@ A Docker Compose setup for running [STF (Smartphone Test Farm)](https://github.c
 
 ## Quick Start
 
-1. **Start the ADB server** (must allow remote connections):
+1. **Start the ADB server** (must allow remote connections). For a permanent
+   setup, install it as `adb.service` — see [CLIENT_INSTALL.md](CLIENT_INSTALL.md#4-start-adb-on-the-host).
    ```bash
    adb kill-server
    adb -a nodaemon server start &
@@ -320,7 +321,7 @@ docker compose down
 5. Check with `lsusb` (hardware level)
 
 ### STF Can't Connect to Devices
-1. Ensure ADB server is running: `adb -a nodaemon server start &`
+1. Ensure the host ADB server is running (`systemctl status adb`) and sees the phones (`adb devices`). If `adb devices` is empty but `lsusb` shows phones, check that no container started its own server: `ps -eo pid,args | grep "[a]db.*server"`, and kill any that isn't the host's
 2. Verify `--adb-host 127.0.0.1` in `docker-compose.yml`
 3. Check `PUBLIC_IP` in `.env` matches the server's actual IP
 

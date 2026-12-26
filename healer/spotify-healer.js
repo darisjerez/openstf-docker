@@ -5,9 +5,13 @@ const PORT = 9106
 const HEAL_INTERVAL_MIN = 240000  // 4 minutes
 const HEAL_INTERVAL_MAX = 360000  // 6 minutes
 const ADB_TIMEOUT = 10000
+// Always pass an explicit -H. adb only auto-starts a server when the host is
+// unset or "localhost"; with 127.0.0.1 it fails instead. A server started in
+// this container has no USB access but still binds :5037 on the host network,
+// hiding every device from STF until it is killed.
 const ADB_GLOBAL_ARGS = [
-  ...(process.env.ADB_HOST ? ['-H', process.env.ADB_HOST] : []),
-  ...(process.env.ADB_PORT ? ['-P', process.env.ADB_PORT] : []),
+  '-H', process.env.ADB_HOST || '127.0.0.1',
+  '-P', process.env.ADB_PORT || '5037',
 ]
 
 const DEFAULT_PACKAGE = 'com.spotify.music'
