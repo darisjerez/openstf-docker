@@ -1,6 +1,10 @@
-// Shared client for one gateway screen stream: WebSocket + WebCodecs H.264
-// decoder drawing into a canvas. Used by the control viewer (full quality)
-// and the wall tiles (thumb quality). Needs a secure context (HTTPS).
+// Shared client for one gateway screen stream: WebCodecs H.264 decoder
+// drawing into a canvas. Used by the control viewer (full quality) and the
+// wall tiles (thumb quality). Needs a secure context (HTTPS or localhost).
+//
+// All streams on a page share one WebSocket (/mux, see gateway.js): browsers
+// open WebSockets to a host one at a time, so one socket per tile made a
+// 28-phone wall fill in over ~12 s on a remote link.
 //
 //   const s = new GatewayStream({ serial, profile: 'thumb', canvas, onState })
 //   s.send({ t: 'touch', ... })   // control messages, see gateway.js handleInput
@@ -24,6 +28,75 @@
   // "/" when the gateway is opened directly.
   const scriptBase = (document.currentScript && new URL(document.currentScript.src).pathname.replace(/[^/]*$/, '')) || '/'
 
+  // The page's one socket to the gateway, carrying every stream (by id).
+  class Mux {
+    constructor(base) {
+      this.base = base
+      this.streams = new Map() // id → GatewayStream
+      this.nextId = 1
+      this.connect()
+    }
+
+    connect() {
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
+      this.ws = new WebSocket(`${proto}//${location.host}${this.base}mux`)
+      this.ws.binaryType = 'arraybuffer'
+      this.ws.onopen = () => { for (const st of this.streams.values()) this.subscribe(st) }
+      this.ws.onmessage = e => {
+        if (typeof e.data === 'string') {
+          let m
+          try { m = JSON.parse(e.data) } catch { return }
+          const st = this.streams.get(m.id)
+          if (st && m.type === 'closed') st.onRemoteClose(m.reason)
+          return
+        }
+        const id = new DataView(e.data).getUint16(0)
+        const st = this.streams.get(id)
+        if (st) st.onBinary(e.data.slice(2))
+      }
+      // Every stream is subscribed again once the socket is back (onopen)
+      this.ws.onclose = () => {
+        for (const st of this.streams.values()) {
+          clearTimeout(st.retry)
+          st.live = false
+          st.onState('reconnecting', 'connection lost')
+        }
+        setTimeout(() => this.connect(), 2000)
+      }
+    }
+
+    add(st) {
+      while (this.streams.has(this.nextId)) this.nextId = this.nextId % 0xffff + 1
+      st.id = this.nextId
+      this.nextId = this.nextId % 0xffff + 1
+      this.streams.set(st.id, st)
+      this.subscribe(st)
+    }
+
+    subscribe(st) {
+      st.reset()
+      this.raw({ op: 'sub', id: st.id, serial: st.serial, profile: st.profile })
+    }
+
+    remove(st) {
+      this.streams.delete(st.id)
+      this.raw({ op: 'unsub', id: st.id })
+    }
+
+    input(st, msg) {
+      this.raw({ op: 'in', id: st.id, msg })
+    }
+
+    raw(obj) {
+      if (this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(obj))
+    }
+  }
+
+  const muxes = {} // base → Mux
+  function muxFor(base) {
+    return muxes[base] || (muxes[base] = new Mux(base))
+  }
+
   class GatewayStream {
     static supported() {
       return 'VideoDecoder' in window && window.isSecureContext
@@ -44,28 +117,32 @@
       this.needKey = true
       this.framesShown = 0
       this.framesDropped = 0
-      this.connect()
+      this.mux = muxFor(this.base)
+      this.mux.add(this)
     }
 
     send(obj) {
-      if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(obj))
+      this.mux.input(this, obj)
     }
 
-    connect() {
-      if (this.closed) return
+    // A new subscription: wait for its session, config and first key frame
+    reset() {
       this.config = null
       this.live = false
+      this.needKey = true
       this.onState('connecting')
-      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
-      this.ws = new WebSocket(`${proto}//${location.host}${this.base}ws?serial=${encodeURIComponent(this.serial)}&profile=${this.profile}`)
-      this.ws.binaryType = 'arraybuffer'
-      this.ws.onmessage = e => { if (typeof e.data !== 'string') this.onBinary(e.data) }
-      this.ws.onclose = e => {
-        if (this.closed) return
-        this.live = false
-        this.onState('reconnecting', e.reason)
-        setTimeout(() => this.connect(), 2000)
-      }
+    }
+
+    // The gateway ended this stream (session upgraded or stopped, phone
+    // gone) or the socket dropped: subscribe again shortly.
+    onRemoteClose(reason) {
+      if (this.closed) return
+      this.live = false
+      this.onState('reconnecting', reason)
+      clearTimeout(this.retry)
+      this.retry = setTimeout(() => {
+        if (!this.closed && this.mux.streams.get(this.id) === this) this.mux.subscribe(this)
+      }, 2000)
     }
 
     setupDecoder() {
@@ -131,7 +208,8 @@
 
     close() {
       this.closed = true
-      if (this.ws) { this.ws.onclose = null; this.ws.close() }
+      clearTimeout(this.retry)
+      this.mux.remove(this)
       if (this.decoder && this.decoder.state !== 'closed') this.decoder.close()
     }
   }
