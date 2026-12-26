@@ -102,6 +102,8 @@
       white-space: nowrap;
     }
 
+    .find-btn .btn-icon { display: none; }
+
     .find-btn:hover {
       background: #333;
       color: #fff;
@@ -156,6 +158,11 @@
       padding: 4px 10px;
       font-size: 12px;
       cursor: pointer;
+    }
+
+    .spotify-wrap {
+      position: relative;
+      display: inline-block;
     }
 
     .spotify-toggle:hover {
@@ -746,12 +753,57 @@
         grid-template-columns: repeat(3, 1fr);
       }
 
-      .spotify-toggle {
-        padding: 8px 16px;
-      }
-
+      /* Footer: the label gets its own line; below it one row of icon-only
+         buttons (info, find, apps, resume) spread across the tile. */
       .label {
         font-size: 13px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .controls {
+        gap: 3px;
+        padding: 4px 3px 6px;
+      }
+
+      .controls-right { display: contents; }
+
+      .spotify-wrap {
+        display: flex;
+        flex: 1 1 0;
+        min-width: 0;
+      }
+
+      .controls .btn-text,
+      .find-btn .btn-text { display: none; }
+
+      .find-btn .btn-icon { display: inline; }
+
+      .info-btn,
+      .find-btn,
+      .spotify-toggle {
+        flex: 1 1 0;
+        min-width: 0;
+        width: auto;
+        height: 28px;
+        padding: 0;
+        margin: 0;
+        font-size: 13px;
+        line-height: 1;
+        border-radius: 6px;
+      }
+
+      .spotify-toggle {
+        display: inline-flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .spotify-toggle .spotify-countdown {
+        font-size: 9px;
+        margin-top: 0;
       }
 
       .label-nick {
@@ -760,11 +812,6 @@
 
       .label-model {
         font-size: 10px;
-      }
-
-      .find-btn {
-        padding: 6px 10px;
-        font-size: 12px;
       }
 
       .status {
@@ -1100,7 +1147,7 @@ function editDeviceNick(serial, nickEl) {
 async function findDevice(serial, btn) {
   if (btn.classList.contains('flashing')) return
   btn.classList.add('flashing')
-  btn.textContent = 'Flashing...'
+  btn.querySelector('.btn-text').textContent = 'Flashing...'
 
   try {
     await fetch("/healer/api/find/" + serial, { method: "POST" })
@@ -1111,7 +1158,7 @@ async function findDevice(serial, btn) {
   // Visual feedback lasts 6 seconds regardless
   setTimeout(() => {
     btn.classList.remove('flashing')
-    btn.textContent = 'Find'
+    btn.querySelector('.btn-text').textContent = 'Find'
   }, 6000)
 }
 
@@ -1172,25 +1219,24 @@ function createDeviceEl(serial, model, note) {
 
   const findBtn = document.createElement("button")
   findBtn.className = "find-btn"
-  findBtn.textContent = "Find"
+  findBtn.innerHTML = '<span class="btn-icon">\u{1F50D}</span><span class="btn-text">Find</span>'
   findBtn.title = "Flash device screen to locate it"
   findBtn.onclick = (e) => { e.stopPropagation(); findDevice(serial, findBtn) }
   controlsRight.appendChild(findBtn)
 
   const appsBtn = document.createElement("button")
   appsBtn.className = "find-btn"
-  appsBtn.textContent = "Apps"
+  appsBtn.innerHTML = '<span class="btn-icon">\u25A6</span><span class="btn-text">Apps</span>'
   appsBtn.title = "Open App View for this device"
   appsBtn.onclick = (e) => { e.stopPropagation(); openAppView(serial) }
   controlsRight.appendChild(appsBtn)
 
   const spotifyWrap = document.createElement("span")
-  spotifyWrap.style.position = "relative"
-  spotifyWrap.style.display = "inline-block"
+  spotifyWrap.className = "spotify-wrap"
 
   const spotifyBtn = document.createElement("button")
   spotifyBtn.className = "spotify-toggle"
-  spotifyBtn.innerHTML = "\u266B Resume"
+  spotifyBtn.innerHTML = '\u266B<span class="btn-text"> Resume</span>'
   spotifyBtn.title = "Keep an app playing (Spotify by default)"
   spotifyBtn.onclick = (e) => { e.stopPropagation(); toggleSpotify(serial, spotifyBtn) }
 
