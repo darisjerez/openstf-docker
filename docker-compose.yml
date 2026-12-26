@@ -1,54 +1,42 @@
+# v3 from source (Linux): every service runs the code in this checkout, no
+# license. Customers use the licensed images instead (docker-compose.v3.yml,
+# docker-compose.v3.windows.yml).
+#
+#   docker compose up -d --build
+#   tailscale serve --bg --https=443 http://127.0.0.1:8088
+#
+# Needs the host ADB server on 127.0.0.1:5037 (setup.sh installs adb.service).
+
 services:
-  rethinkdb:
-    image: rethinkdb:2.4
-    container_name: stf-rethinkdb
+  gateway:
+    build:
+      context: ./gateway
+      dockerfile: Dockerfile.source
+    container_name: device-gateway
     network_mode: host
-    volumes:
-      - rethinkdb-data:/data
+    environment:
+      # Loopback + docker0 for the wall's nginx; never the LAN (no login).
+      - GATEWAY_BIND=127.0.0.1,172.17.0.1
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://127.0.0.1:8080"]
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:9110/healthz"]
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 10s
-    restart: unless-stopped
-
-  stf:
-    image: devicefarmer/stf:3.7.7
-    container_name: stf
-    depends_on:
-      - rethinkdb
-    network_mode: host
-    privileged: true
-    volumes:
-      - /dev/bus/usb:/dev/bus/usb
-    environment:
-      - RETHINKDB_PORT_28015_TCP=tcp://127.0.0.1:28015
-      - STF_LOCAL_GROUP_TIMEOUT=2000000
-    command: >
-      stf local
-      --public-ip ${PUBLIC_IP}
-      --adb-host 127.0.0.1
-      --adb-port 5037
-      --allow-remote
-      --group-timeout 2000000
-      --no-screen-reset 
-      --no-cleanup
-      --lock-rotation true
-      --mute-master always 
     restart: unless-stopped
 
   nginx:
     image: nginx:latest
-    container_name: stf-nginx
+    container_name: openstf-wall
+    depends_on:
+      - gateway
     ports:
-      - "80:80"
+      - "127.0.0.1:8088:8088"
     volumes:
-      - ./wall/grid.html:/usr/share/nginx/html/wall/index.html
-      - ./wall/nginx.conf:/etc/nginx/nginx.conf
-      - ./wall/manifest.json:/usr/share/nginx/html/manifest.json
-      - ./wall/service-worker.js:/usr/share/nginx/html/service-worker.js
-      - ./wall/icons:/usr/share/nginx/html/icons
+      - ./wall/grid.html:/usr/share/nginx/html/wall/index.html:ro
+      - ./wall/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./wall/manifest.json:/usr/share/nginx/html/manifest.json:ro
+      - ./wall/service-worker.js:/usr/share/nginx/html/service-worker.js:ro
+      - ./wall/icons:/usr/share/nginx/html/icons:ro
     restart: unless-stopped
 
   spotify-healer:
@@ -94,12 +82,7 @@ services:
     command: sh -c "npm install && node device-info.js"
     environment:
       - DEVICE_INFO_FILE=/app/data/device-info.json
-    depends_on:
-      - rethinkdb
     network_mode: host
     ports:
       - "9109:9109"
     restart: unless-stopped
-
-volumes:
-  rethinkdb-data:

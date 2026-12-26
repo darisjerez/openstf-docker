@@ -93,7 +93,7 @@ foreach ($r in $excluded) {
 if (-not $hit) { Pass "No Hyper-V/WSL reserved ranges overlap required ports" }
 
 $busy = $false
-$stackRunning = docker ps --format "{{.Names}}" 2>$null | Select-String -Pattern "^stf-nginx$" -Quiet
+$stackRunning = docker ps --format "{{.Names}}" 2>$null | Select-String -Pattern "^openstf-wall$" -Quiet
 foreach ($p in $ports) {
   $c = Get-NetTCPConnection -LocalPort $p -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
   if ($c) {

@@ -363,21 +363,6 @@
       }
     }
 
-    .setup {
-      color: #ccc;
-      max-width: 500px;
-      margin: 80px auto;
-      text-align: center;
-      line-height: 1.6;
-    }
-
-    .setup code {
-      background: #222;
-      padding: 2px 6px;
-      border-radius: 3px;
-      color: #0f0;
-    }
-
     /* ── Toolbar ── */
     .toolbar {
       display: flex;
@@ -839,16 +824,6 @@
 </head>
 <body>
 
-<!--
-  SETUP: Generate an STF access token:
-  1. Log into STF web UI (http://SERVER_IP:7100)
-  2. Go to Settings > Keys > Add a new key
-  3. Copy the token and paste it below
-
-  NOTE: Devices claimed by the wall will show as "in use" in STF.
-  Use a dedicated user (e.g. wall@farm) to avoid conflicts.
--->
-
 <div class="header">
   <span>Device Wall</span>
   <span id="status-bar">loading...</span>
@@ -863,15 +838,7 @@
 
 <div class="grid" id="grid"></div>
 
-<div class="setup" id="setup" style="display:none">
-  <p>Paste your STF access token below to enable the device wall.</p>
-  <p>Generate one at <code>STF Settings &gt; Keys</code></p>
-  <p><input id="token-input" type="text" placeholder="STF access token" style="width:100%;padding:8px;font-size:14px;background:#222;color:#fff;border:1px solid #444;border-radius:4px"></p>
-  <p><button onclick="saveToken()" style="padding:8px 24px;font-size:14px;cursor:pointer">Save &amp; Connect</button></p>
-</div>
-
 <script>
-const TOKEN_KEY = "stf_wall_token"
 const DURATION_KEY = "stf_healer_duration"
 
 const DURATION_OPTIONS = [
@@ -902,18 +869,6 @@ function formatRemaining(ms) {
   return sec + 's'
 }
 
-function getToken() {
-  return localStorage.getItem(TOKEN_KEY) || ""
-}
-
-function saveToken() {
-  const val = document.getElementById("token-input").value.trim()
-  if (val) {
-    localStorage.setItem(TOKEN_KEY, val)
-    location.reload()
-  }
-}
-
 // ── Device nicknames (rack labels) ──
 const NICK_KEY = 'stf_device_nicks'
 
@@ -935,7 +890,7 @@ function saveDeviceNick(serial, nick) {
   localStorage.setItem(NICK_KEY, JSON.stringify(nicks))
 }
 
-// ── Device info API (RethinkDB-backed) ──
+// ── Device info API ──
 const deviceInfoCache = {} // serial -> { label, account, password, activationDate }
 
 async function fetchAllDeviceInfo() {
@@ -1162,21 +1117,11 @@ async function findDevice(serial, btn) {
   }, 6000)
 }
 
-async function api(method, path, body) {
-  const headers = { "Content-Type": "application/json" }
-  const token = getToken()
-  if (token) headers["Authorization"] = "Bearer " + token
-  const opts = { method, headers }
-  if (body) opts.body = JSON.stringify(body)
-  const res = await fetch(path, opts)
-  return res.json()
-}
-
 function setStatus(text) {
   document.getElementById("status-bar").innerHTML = text
 }
 
-function createDeviceEl(serial, model, note) {
+function createDeviceEl(serial, model) {
   const container = document.createElement("div")
   container.className = "device"
   container.id = "dev-" + serial
@@ -1188,9 +1133,8 @@ function createDeviceEl(serial, model, note) {
   const label = document.createElement("div")
   label.className = "label"
 
-  // Nickname: localStorage override, then STF note, then the saved rack label
-  const savedNick = getDeviceNick(serial)
-  const nick = savedNick || note || getDeviceInfo(serial).label || ''
+  // Nickname: localStorage override, then the saved rack label
+  const nick = getDeviceNick(serial) || getDeviceInfo(serial).label || ''
 
   const nickEl = document.createElement("span")
   nickEl.className = "label-nick"
@@ -1253,140 +1197,9 @@ function createDeviceEl(serial, model, note) {
   return { canvas, status, spotifyBtn }
 }
 
-async function claimDevice(serial) {
-  const token = getToken()
-
-  // Try to claim — 403 is OK if device is already in our group
-  await fetch("/api/v1/user/devices/" + serial, {
-    method: "POST",
-    headers: {
-      "Authorization": "Bearer " + token,
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify({ serial: serial, timeout: 900000 })
-  })
-
-  // Poll for display URL with backoff (200ms → 400ms → 800ms → 2000ms max)
-  let delay = 200
-  for (let i = 0; i < 15; i++) {
-    await new Promise(r => setTimeout(r, delay))
-    delay = Math.min(delay * 2, 2000)
-
-    const res = await fetch("/api/v1/user/devices/" + serial, {
-      headers: { "Authorization": "Bearer " + token }
-    })
-
-    // 403 on GET means a different user owns this device
-    if (res.status === 403) {
-      throw new Error("in use by another user")
-    }
-
-    if (res.ok) {
-      const data = await res.json()
-      const dev = data.device
-      if (dev && dev.display && dev.display.url) {
-        return dev.display.url
-      }
-    }
-  }
-  return null
-}
-
-function connectStream(wsUrl, el) {
-  const parsed = new URL(wsUrl)
-  const proxiedUrl = `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/screen/${parsed.port}`
-
-  let ws = null
-
-  function start() {
-    ws = new WebSocket(proxiedUrl)
-    ws.binaryType = "arraybuffer"
-
-    const ctx = el.canvas.getContext("2d")
-    let gotBanner = false
-    let pendingFrame = null
-    let rendering = false
-    let canvasW = 0, canvasH = 0
-
-    function renderFrame() {
-      if (!pendingFrame) { rendering = false; return }
-      rendering = true
-      const data = pendingFrame
-      pendingFrame = null
-      createImageBitmap(new Blob([data], { type: "image/jpeg" })).then(bmp => {
-        if (bmp.width !== canvasW || bmp.height !== canvasH) {
-          canvasW = el.canvas.width = bmp.width
-          canvasH = el.canvas.height = bmp.height
-        }
-        ctx.drawImage(bmp, 0, 0)
-        bmp.close()
-        renderFrame()
-      }).catch(() => { rendering = false })
-    }
-
-    ws.onopen = () => {
-      ws.send("size 480x800")
-      ws.send("on")
-      el.status.className = "status live"
-      el.status.innerText = "live"
-    }
-
-    ws.onmessage = event => {
-      if (typeof event.data === "string") {
-        if (event.data === "ping") ws.send("pong")
-        return
-      }
-
-      if (!gotBanner) {
-        gotBanner = true
-        if (event.data.byteLength === 24) return
-      }
-
-      pendingFrame = event.data
-      if (!rendering) renderFrame()
-    }
-
-    ws.onerror = () => {
-      el.status.className = "status error"
-      el.status.innerText = "stream error"
-    }
-
-    ws.onclose = () => {
-      el.status.className = "status error"
-      el.status.innerText = "reconnecting..."
-      setTimeout(start, 5000)
-    }
-  }
-
-  start()
-}
-
-async function startDevice(serial, model, note) {
-  const el = createDeviceEl(serial, model, note)
-
-  try {
-    const displayUrl = await claimDevice(serial)
-    if (!displayUrl) {
-      el.status.className = "status error"
-      el.status.innerText = "no stream"
-      console.warn(serial, "- no display URL after claiming")
-      return
-    }
-    console.log(serial, "stream at", displayUrl)
-    connectStream(displayUrl, el)
-  } catch (err) {
-    console.error(serial, "claim failed:", err)
-    el.status.className = "status error"
-    el.status.innerText = err.message === "in use by another user" ? "in use" : "claim failed"
-  }
-}
-
-// ── v3: screen streams from the device gateway ──
-// Over HTTPS with the gateway behind nginx at /gateway/, tiles stream H.264
-// straight from the gateway: no STF token, no claiming. Tapping a screen opens
-// full control. Over plain HTTP (or without the gateway) the wall falls back
-// to STF as before.
-let gatewayMode = false
+// ── Screen streams from the device gateway ──
+// Tiles stream H.264 from the gateway behind nginx at /gateway/ (stream.js,
+// WebCodecs: needs HTTPS or localhost). Tapping a screen opens full control.
 
 function loadScript(src) {
   return new Promise(resolve => {
@@ -1415,7 +1228,7 @@ async function gatewayDevices() {
 }
 
 function startGatewayDevice(serial, model) {
-  const el = createDeviceEl(serial, model, '')
+  const el = createDeviceEl(serial, model)
   new GatewayStream({
     serial,
     profile: 'thumb',
@@ -2080,22 +1893,20 @@ async function toggleAppPicker(btn) {
 }
 
 async function init() {
-  gatewayMode = await detectGateway()
-
-  let devices
-  if (gatewayMode) {
-    setStatus("fetching devices...")
-    try {
-      devices = await gatewayDevices()
-    } catch (err) {
-      setStatus('<span style="color:#f00">device gateway unavailable</span>')
-      return
-    }
-  } else {
+  if (!(await detectGateway())) {
     // The video player (WebCodecs) only runs on HTTPS pages or localhost
     setStatus(window.isSecureContext
       ? '<span style="color:#f00">device gateway unavailable</span>'
       : '<span style="color:#f00">open the wall over HTTPS: the https://…ts.net address</span>')
+    return
+  }
+
+  let devices
+  setStatus("fetching devices...")
+  try {
+    devices = await gatewayDevices()
+  } catch (err) {
+    setStatus('<span style="color:#f00">device gateway unavailable</span>')
     return
   }
 
@@ -2106,17 +1917,12 @@ async function init() {
 
   // Register devices for bulk actions and grouping
   devices.forEach(d => {
-    const nick = getDeviceNick(d.serial) || d.notes || getDeviceInfo(d.serial).label || ''
+    const nick = getDeviceNick(d.serial) || getDeviceInfo(d.serial).label || ''
     deviceRegistry.push({ serial: d.serial, model: d.model || '', nick })
   })
 
-  if (gatewayMode) {
-    devices.forEach(d => startGatewayDevice(d.serial, d.model))
-    restoreWallScroll()
-  } else {
-    // Claim all devices in parallel
-    await Promise.all(devices.map(d => startDevice(d.serial, d.model, d.notes || '')))
-  }
+  devices.forEach(d => startGatewayDevice(d.serial, d.model))
+  restoreWallScroll()
 
   setStatus(`<span class="count">${devices.length}</span> devices streaming`)
 
@@ -2138,27 +1944,6 @@ async function init() {
     updateHealCount()
   }, 10000)
 }
-
-// Release devices when leaving the page
-window.addEventListener("beforeunload", () => {
-  const token = getToken()
-  if (gatewayMode || !token) return
-  // Fire-and-forget release calls
-  navigator.sendBeacon && api("GET", "/api/v1/user/devices").then(data => {
-    if (data.devices) {
-      data.devices.forEach(d => {
-        fetch("/api/v1/user/devices/" + d.serial, {
-          method: "DELETE",
-          headers: {
-            "Authorization": "Bearer " + token,
-            "Content-Type": "application/json"
-          },
-          keepalive: true
-        })
-      })
-    }
-  })
-})
 
 document.addEventListener('click', (e) => {
   closePickers()

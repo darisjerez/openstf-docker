@@ -1,7 +1,7 @@
-// Device gateway (v3 prototype): streams each phone's screen as H.264 and
-// injects touch/keys/text, using scrcpy's server on the device instead of
-// STF's minicap/minitouch. One scrcpy session per device+profile, shared by
-// every browser watching it.
+// Device gateway: streams each phone's screen as H.264 and injects
+// touch/keys/text, using scrcpy's server on the device. One scrcpy session per
+// device (a higher profile replaces a lower one), shared by every browser
+// watching it.
 const express = require('express')
 const http = require('http')
 const net = require('net')

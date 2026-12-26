@@ -1,184 +1,92 @@
 # OpenSTF Device Farm
 
-A Docker Compose setup for running [STF (Smartphone Test Farm)](https://github.com/DeviceFarmer/stf) on a physical Ubuntu server with USB-connected Android devices. Includes a live device wall, Spotify self-healing watcher, and CI/CD pipelines with dev/prod environments.
+A device wall for a farm of Android phones on USB hubs: live screens of every
+phone, tap one to control it (touch, keyboard, paste, swipe between phones),
+plus Spotify self-healing, device monitoring and per-device info (labels,
+accounts). Runs in Docker; the wall is served over HTTPS by Tailscale Serve.
+
+v3 replaced STF and RethinkDB with our own device gateway (scrcpy-based).
 
 ## Architecture
 
 ```
-┌───────────────────────────────────────────────────────────┐
-│                  Ubuntu Server (Physical)                  │
-│  ┌─────────────┐    ┌───────────────────────────────┐     │
-│  │ ADB Server  │◄───│ USB Hubs + Android Devices    │     │
-│  │ (native)    │    └───────────────────────────────┘     │
-│  └──────┬──────┘                                          │
-│         │                                                  │
-│  ┌──────▼──────────────────────────────────────────────┐  │
-│  │              Docker (network_mode: host)             │  │
-│  │                                                      │  │
-│  │  ┌───────────┐  ┌───────┐  ┌───────────────────┐   │  │
-│  │  │ RethinkDB │  │  STF  │  │  Nginx (proxy +   │   │  │
-│  │  │ :28015    │  │ :7100 │  │  portal) :80      │   │  │
-│  │  └───────────┘  └───────┘  └───────────────────┘   │  │
-│  │                                                      │  │
-│  │  ┌──────────────┐  ┌──────────────┐  ┌─────────────┐│  │
-│  │  │ Healer :9106 │  │ Monitor      │  │ Device info ││  │
-│  │  │              │  │ :9107        │  │ :9109       ││  │
-│  │  └──────────────┘  └──────────────┘  └─────────────┘│  │
-│  └─────────────────────────────────────────────────────┘  │
-└───────────────────────────────────────────────────────────┘
+┌──────────────────────────── Farm computer ─────────────────────────────┐
+│  ADB server (host, 127.0.0.1:5037) ◄── USB hubs + Android phones       │
+│        ▲                                                                │
+│  ┌─────┴───────────────────────── Docker ────────────────────────────┐  │
+│  │ gateway :9110      scrcpy server per phone → H.264 + control (WS) │  │
+│  │ spotify-healer :9106   device-monitor :9107   device-info :9109   │  │
+│  │ nginx (wall) 127.0.0.1:8088 → /wall /gateway/ /healer/ ...        │  │
+│  └───────────────────────────────────▲───────────────────────────────┘  │
+│                Tailscale Serve  https://<machine>.<tailnet>.ts.net      │
+└──────────────────────────────────────┴─────────────────────────────────┘
+          phones / computers on the tailnet open the wall over HTTPS
 ```
 
-## Prerequisites
+The browser decodes the video with WebCodecs, which only runs on HTTPS pages
+(or `localhost`), so the wall is never served over plain HTTP on the LAN.
+The tailnet is the access control.
 
-- Ubuntu server (physical, with USB ports)
-- Docker Engine 20.10+ and Docker Compose
-- Android platform-tools: `sudo apt install android-tools-adb`
+## Ways to run it
 
-## Quick Start
+| Setup | Compose file | Who |
+|-------|--------------|-----|
+| Windows installer (Docker Desktop) | `docker-compose.v3.windows.yml` | Customers — see [CLIENT_INSTALL.md](CLIENT_INSTALL.md) |
+| Linux, licensed images | `docker-compose.v3.yml` | Customers — see [CLIENT_INSTALL.md](CLIENT_INSTALL.md) |
+| Linux, from source | `docker-compose.yml` | Our own servers |
 
-1. **Start the ADB server** (must allow remote connections). For a permanent
-   setup, install it as `adb.service` — see [CLIENT_INSTALL.md](CLIENT_INSTALL.md#4-start-adb-on-the-host).
-   ```bash
-   adb kill-server
-   adb -a nodaemon server start &
-   ```
-
-2. **Verify devices are connected:**
-   ```bash
-   adb devices -l
-   ```
-
-3. **Create your `.env` file:**
-   ```bash
-   cp .env.example .env
-   sed -i "s/PUBLIC_IP=.*/PUBLIC_IP=$(hostname -I | awk '{print $1}')/" .env
-   ```
-
-4. **Start all services:**
-   ```bash
-   docker compose up -d
-   ```
-
-5. **Access the portal** at `http://<server-ip>` (port 80)
-
-### Automated Device Provisioning
-
-For new devices, use the provisioning script to configure all required settings:
+### From source (Linux)
 
 ```bash
-./scripts/provision-device.sh <serial>   # single device
-./scripts/provision-device.sh --all      # all connected devices
+sudo bash setup.sh
 ```
+
+Installs Docker, adb and Tailscale, runs ADB as `adb.service` (localhost
+only), builds and starts `docker-compose.yml` as `openstf.service`, and
+publishes the wall with `tailscale serve --https=443`. Re-run it to update.
+
+By hand:
+
+```bash
+docker compose up -d --build
+tailscale serve --bg --https=443 http://127.0.0.1:8088
+```
+
+### Releases
+
+`publish-images.yml` builds the licensed images (`openstf-gateway`, `-wall`,
+`-wall-bridge`, `-healer`, `-monitor`, `-device-info`) on `v*` tags; tags with
+a `-` (e.g. `v1.2.0-rc1`) never move `:latest`. `build-windows-installer.yml`
+builds `OpenSTF-Setup-<tag>.exe`. Licensing: [licensing/README.md](licensing/README.md).
 
 ## Services
 
-| Service | Description | Port (Prod) | Port (Dev) |
-|---------|-------------|-------------|------------|
-| **rethinkdb** | Database for STF | 8080 / 28015 | 8180 / 28115 |
-| **stf** | Device farm — device control, screen streaming | 7100 / 7110 | 7200 / 7210 |
-| **nginx** | Reverse proxy — portal, wall, STF, healer | 80 | 8880 |
-| **device-monitor** | ADB device polling — battery, connectivity, auto-reconnect | 9107 | 9207 |
-| **spotify-healer** | Auto-restarts Spotify playback on devices via ADB | 9106 | 9206 |
+| Service | Purpose | Port |
+|---------|---------|------|
+| **gateway** | Screen streams (H.264 over WebSocket) and phone control, via scrcpy-server v5.2 | 9110 (localhost/docker only) |
+| **nginx** | Serves the wall, proxies `/gateway/`, `/healer/`, `/device-info/`, `/monitor/` | 127.0.0.1:8088 |
+| **spotify-healer** | Spotify self-healing watcher, Find device, App View app launching | 9106 |
+| **device-monitor** | ADB polling: battery, connectivity, auto-reconnect | 9107 |
+| **device-info** | Labels, accounts, passwords, activation dates (JSON file in a volume) | 9109 |
 
-## Deployment
+## Device wall
 
-### Environments
+- Live thumbnail of every phone; tap a screen to open full control.
+- Control view: swipe in the side gutters (or ‹ ›, Alt+←/→) to move between
+  phones; the phone and its neighbours stay live so switching is instant.
+  Phone keyboard, paste, Back/Home/Recents, notifications, rotate, volume, power.
+- Per tile: info panel (label, account, password, activation date), Find
+  (flashes the screen), App View, Resume (Spotify healer with duration).
+- Search, group by model. On phones the tile buttons collapse to icons.
 
-Both dev and prod environments can run on the same server using a port offset strategy. Dev is infra-only (validates configs) while prod owns all physical devices.
+## Gateway notes
 
-```bash
-# Production (default)
-docker compose --env-file envs/.env.prod -p stf-prod up -d
-
-# Development
-docker compose --env-file envs/.env.dev -p stf-dev up -d
-
-# Or use the deploy helper script
-./scripts/deploy.sh prod
-./scripts/deploy.sh dev
-```
-
-### CI/CD Pipelines (GitHub Actions)
-
-| Workflow | Trigger | Environment |
-|----------|---------|-------------|
-| `deploy-dev.yml` | Push to `feature/*` branches, PRs to main/dev | Dev |
-| `deploy-prod.yml` | Push to `main` | Production |
-
-Both workflows run smoke tests after deployment to validate all service endpoints.
-
-**Setup requirements:**
-1. Configure the Ubuntu server as a [GitHub self-hosted runner](https://docs.github.com/en/actions/hosting-your-own-runners)
-2. Add `PUBLIC_IP` as a repository secret (Settings > Secrets > Actions)
-3. Create `dev` and `production` environments in GitHub (Settings > Environments)
-4. Optionally add approval gates for the `production` environment
-
-### Smoke Tests
-
-```bash
-./scripts/smoke-test.sh prod   # test production endpoints
-./scripts/smoke-test.sh dev    # test dev endpoints
-```
-
-Tests all service health endpoints, metrics endpoints, and nginx proxied routes.
-
-### RethinkDB Backup & Restore
-
-```bash
-./scripts/backup-rethinkdb.sh           # creates timestamped backup in ./backups/
-./scripts/restore-rethinkdb.sh <file>   # restores from a backup file
-```
-
-Backups retain the last 7 files automatically. Add to cron for scheduled backups.
-
-## Branching Strategy
-
-Feature development uses categorized branches that are gradually rolled out to production:
-
-| Branch | Phase | Description |
-|--------|-------|-------------|
-| `feature/reliability-monitoring` | 1 | Error metrics, auto-reconnect, alerts, Docker health checks |
-| `feature/spotify-hardening` | 2 | Playlist rotation, human-like pauses, volume variation |
-| `feature/ux-management` | 3 | Bulk actions, grouping, event log, device labels, search, find device |
-| `feature/infrastructure` | 4 | Device provisioning, DB backups, resource monitoring |
-| `feature/chores` | 5 | API key auth, wall auto-refresh with toast notifications |
-| `feature/cicd-pipelines` | 6 | GitHub Actions dev/prod deploy, smoke tests, port strategy |
-
-**Workflow:**
-1. Each improvement phase gets its own `feature/*` branch from `main`
-2. Feature branches are deployed and tested in the dev environment first
-3. After validation, branches are merged into `main` for production deployment
-4. This allows gradual rollout — merge one phase at a time
-
-## Web Portal
-
-Nginx serves a tabbed portal at `http://<server-ip>/` with three views:
-
-| Tab | Path | Description |
-|-----|------|-------------|
-| **Wall** | `/wall` | Live device screen grid — streams all connected devices via WebSocket |
-| **STF Panel** | `/stf/` | Full STF web UI for device control and management |
-
-### Device Wall
-
-The wall (`wall/grid.html`) displays a live grid of all connected device screens. It requires an STF access token:
-
-1. Log into STF at `http://<server-ip>:7100`
-2. Go to **Settings > Keys > Add a new key**
-3. Copy the token and paste it into the wall setup prompt
-
-Each device card features:
-- **Rack label** — editable nickname (e.g. "Rack 1 - Slot 3"), auto-imports STF notes
-- **Model & serial** — shown as secondary text below the label
-- **Find button** — flashes the physical device screen to locate it on the rack
-- **Spotify toggle** — enables/disables the Spotify self-healing watcher with duration picker
-- **Live countdown** — shows remaining heal duration
-
-The toolbar provides:
-- **Start All / Stop All** — bulk healer control for all devices
-- **Search bar** — filter devices by label, model, or serial
-- **Group by Model** — organize the grid by device model
-- **Event Log** — collapsible panel showing heal actions, connects, disconnects
+- One scrcpy session per phone; thumbnails and full control share it (a full
+  viewer upgrades the session). Cheap encoders only allow one instance.
+- Some phones crash on long `app_process` command lines (SM-S260DL), so only
+  non-default scrcpy options are passed.
+- A phone that logs `Device:` but never opens its socket has a stuck system
+  service: reboot it (`adb -s <serial> reboot`).
 
 ## Spotify Self-Healing Watcher
 
@@ -216,32 +124,27 @@ Every 4-6 minutes (randomized) per watched device, the healer runs:
 
 ## Metrics
 
-The healer (`:9106`) and device monitor (`:9107`) still expose `/metrics` in
+The healer (`:9106`) and device monitor (`:9107`) expose `/metrics` in
 Prometheus text format with per-device `{serial, model}` labels, for ad-hoc
-checks. No Prometheus/Grafana stack ships with OpenSTF anymore.
+checks.
 
 ## Key Files
 
 | File | Purpose |
 |------|---------|
-| `docker-compose.yml` | Base service definitions |
-| `docker-compose.override.yml` | Environment-aware overrides (ports, names, configs) |
-| `envs/.env.prod` | Production port and volume config |
-| `envs/.env.dev` | Development port and volume config |
-| `.env` | `PUBLIC_IP` for the server |
-| `wall/portal.html` | Tabbed portal page (Wall, STF) |
-| `wall/grid.html` | Device wall — live screen grid with labels, search, find, bulk actions |
-| `wall/nginx-prod.conf` | Nginx config for production ports |
-| `wall/nginx-dev.conf` | Nginx config for development ports |
-| `healer/spotify-healer.js` | Spotify self-healing watcher + find device endpoint |
-| `monitor/device-monitor.js` | ADB device polling, battery, auto-reconnect |
-| `scripts/deploy.sh` | Deploy helper (dev or prod) |
-| `scripts/smoke-test.sh` | Health check all endpoints |
-| `scripts/provision-device.sh` | Automated Android device setup |
-| `scripts/backup-rethinkdb.sh` | RethinkDB backup (7-day retention) |
-| `scripts/restore-rethinkdb.sh` | RethinkDB restore from backup |
-| `.github/workflows/deploy-dev.yml` | GitHub Actions — deploy to dev |
-| `.github/workflows/deploy-prod.yml` | GitHub Actions — deploy to prod |
+| `gateway/gateway.js` | Device gateway (scrcpy sessions, WebSocket streams, input) |
+| `gateway/public/index.html`, `stream.js` | Control viewer and the shared H.264 player |
+| `wall/grid.html` | Device wall |
+| `wall/nginx.conf`, `wall/nginx-bridge.conf` | Wall nginx for Linux (host network) and Windows (bridge) |
+| `healer/spotify-healer.js` | Spotify self-healing watcher |
+| `monitor/device-monitor.js` | Device polling and auto-reconnect |
+| `device-info/device-info.js` | Device info API (JSON store; one-time import from a v2 RethinkDB) |
+| `docker-compose.yml` | From-source stack |
+| `docker-compose.v3.yml`, `docker-compose.v3.windows.yml` | Licensed stacks (Linux, Windows) |
+| `setup.sh` | Linux from-source server setup |
+| `installer/windows/` | Windows installer (Inno Setup + PowerShell) |
+| `scripts/provision-device.sh` | Android device provisioning |
+| `common/protect/`, `licensing/` | Image protection and offline licensing |
 
 ## Device Setup
 
@@ -253,105 +156,22 @@ Each Android device requires:
 4. **File Transfer Mode** — Set USB mode to MTP/File Transfer
 5. **Authorize Connection** — Accept the RSA key prompt on the device
 
-Or run `./scripts/provision-device.sh <serial>` to automate post-connection setup.
-
-### Samsung Devices (Additional)
-
-- Enable: Settings > Developer Options > USB debugging (Security settings)
-- May need: Settings > Biometrics and Security > Device admin apps > Allow STFService
-
-## Configuration
-
-### Environment Variables
-
-| Variable | Description | Required |
-|----------|-------------|----------|
-| `PUBLIC_IP` | Server's local IP address | Yes |
-| `HEALER_API_KEY` | API key for healer endpoints (empty = no auth) | No |
-
-### Nginx Proxy Routes
-
-| Path | Backend | Purpose |
-|------|---------|---------|
-| `/` | `portal.html` (static) | Tabbed portal page |
-| `/wall` | `grid.html` (static) | Device wall |
-| `/stf/` | STF `:7100` | STF web UI |
-| `/healer/` | Healer `:9106` | Spotify healer API |
-| `/monitor/` | Monitor `:9107` | Device monitor API |
-| `/screen/:port` | STF stream port | WebSocket screen streams |
-| `/*` | STF `:7100` | STF API and static assets (fallback) |
-
-## Usage
+Or provision automatically:
 
 ```bash
-# Start all services (default/legacy)
-docker compose up -d
-
-# Environment-specific deployment
-./scripts/deploy.sh prod
-./scripts/deploy.sh dev
-
-# View logs
-docker compose logs -f              # all services
-docker compose logs -f spotify-healer # healer only
-
-# Check status
-docker compose ps
-
-# Restart after config changes
-docker compose restart nginx
-
-# Stop everything
-docker compose down
-
-# Backup database
-./scripts/backup-rethinkdb.sh
-
-# Provision a new device
-./scripts/provision-device.sh <serial>
+./scripts/provision-device.sh <serial>   # single device
+./scripts/provision-device.sh --all      # all connected devices
 ```
+
+Samsung: also enable Developer Options > USB debugging (Security settings).
 
 ## Troubleshooting
 
-### Device Not Detected by ADB
-1. Check USB cable supports data (not charge-only)
-2. Check USB notification on device — set to File Transfer mode
-3. Revoke USB debugging authorizations and reconnect
-4. Try different USB port/cable
-5. Check with `lsusb` (hardware level)
-
-### STF Can't Connect to Devices
-1. Ensure the host ADB server is running (`systemctl status adb`) and sees the phones (`adb devices`). If `adb devices` is empty but `lsusb` shows phones, check that no container started its own server: `ps -eo pid,args | grep "[a]db.*server"`, and kill any that isn't the host's
-2. Verify `--adb-host 127.0.0.1` in `docker-compose.yml`
-3. Check `PUBLIC_IP` in `.env` matches the server's actual IP
-
-### Blank Screen in STF
-- Unlock the device screen
-- Check for authorization dialogs on device
-- Enable "Stay Awake" in Developer Options
-- Try clicking "Use" again in STF web UI
-
-### Wall Shows "no stream"
-- Ensure the STF access token is valid (regenerate if needed)
-- Check that devices aren't claimed by another STF user
-- Verify STF is running: `docker compose logs stf`
-
-### Spotify Healer Not Working
-- Check healer logs: `docker compose logs spotify-healer`
-- Test API directly: `curl http://<server-ip>:9106/api/status`
-- Verify ADB can reach devices: `adb devices` on the host
-
-### Dev/Prod Port Conflicts
-- Verify no port overlap between environments (see Services table)
-- Check with `docker compose -p stf-dev ps` and `docker compose -p stf-prod ps`
-- Run `./scripts/smoke-test.sh dev` to validate dev endpoints
-
-## Volumes
-
-| Volume | Purpose |
-|--------|---------|
-| `rethinkdb-data` (prod: `stf-prod-rethinkdb-data`) | Persistent RethinkDB storage |
-
-## License
-
-STF is licensed under the Apache License 2.0. See the [STF repository](https://github.com/DeviceFarmer/stf) for details.
+- **Wall says "open the wall over HTTPS"**: use `https://<machine>.<tailnet>.ts.net/`
+  (or `http://localhost:8088/` on the farm computer).
+- **No devices**: `adb devices -l` on the host; `sudo systemctl restart adb`.
+  Never let a container start its own adb server (services always pass
+  `-H 127.0.0.1`): a USB-less server on :5037 hides every phone.
+- **Phone stays "connecting"**: `docker logs device-gateway`; reboot the phone
+  if it never opens its socket.
+- **Phone unauthorized**: accept the RSA prompt on the phone.

@@ -40,7 +40,7 @@ services:
 
   nginx:
     image: ghcr.io/darisjerez/openstf-wall-bridge:${STF_IMAGE_TAG:-latest}
-    container_name: stf-nginx
+    container_name: openstf-wall
     networks: [stfnet]
     depends_on:
       - gateway

@@ -34,7 +34,7 @@ services:
 
   nginx:
     image: ghcr.io/darisjerez/openstf-wall:${STF_IMAGE_TAG:-latest}
-    container_name: stf-nginx
+    container_name: openstf-wall
     depends_on:
       - gateway
     ports:

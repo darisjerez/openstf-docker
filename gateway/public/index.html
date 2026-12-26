@@ -443,7 +443,7 @@ kbd.addEventListener('blur', () => kbdBtn.classList.remove('active'))
 if (location.pathname.startsWith('/gateway/')) {
   const link = document.getElementById('wall-link')
   link.hidden = false
-  // Came from the wall or portal: go back to it, scroll position and all.
+  // Came from the wall: go back to it, scroll position and all.
   link.onclick = e => {
     if (document.referrer && new URL(document.referrer).origin === location.origin && history.length > 1) {
       e.preventDefault()
