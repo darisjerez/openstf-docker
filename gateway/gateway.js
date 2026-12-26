@@ -364,10 +364,14 @@ class Session {
       // instead of building a backlog (that backlog is what feels like lag).
       if (ws.bufferedAmount > 1 << 20) {
         ws.needKey = true
+        continue
+      }
+      if (ws.needKey && !keyFrame) {
+        // Ask for the key frame once the viewer can take it (asking while
+        // congested only adds a big frame to the backlog). Limited to 1/s.
         this.requestKeyFrame()
         continue
       }
-      if (ws.needKey && !keyFrame) continue
       ws.needKey = false
       ws.send(msg)
     }
@@ -565,32 +569,117 @@ const wss = new WebSocketServer({ noServer: true })
 
 function onUpgrade(req, socket, head) {
   const url = new URL(req.url, 'http://localhost')
-  if (url.pathname !== '/ws') return socket.destroy()
-  wss.handleUpgrade(req, socket, head, ws => onViewer(ws, url.searchParams))
+  if (url.pathname === '/ws') return wss.handleUpgrade(req, socket, head, ws => onViewer(ws, url.searchParams))
+  if (url.pathname === '/mux') return wss.handleUpgrade(req, socket, head, onMux)
+  socket.destroy()
 }
 
-async function onViewer(ws, params) {
-  const serial = params.get('serial') || ''
-  const profile = PROFILES[params.get('profile')] ? params.get('profile') : 'full'
-  if (!SERIAL_RE.test(serial)) return ws.close(1008, 'bad serial')
-
+// Finds (or starts) the session for a viewer and adds the viewer to it.
+// Returns the session, or null after closing the viewer with the reason.
+async function attachViewer(viewer, serial, profileParam) {
+  const profile = PROFILES[profileParam] ? profileParam : 'full'
+  if (!SERIAL_RE.test(serial)) return viewer.close(1008, 'bad serial'), null
   let session
   try {
     const devices = await listDevices()
     const dev = devices.find(d => d.serial === serial)
-    if (!dev || dev.state !== 'device') return ws.close(1011, 'device not online')
+    if (!dev || dev.state !== 'device') return viewer.close(1011, 'device not online'), null
     session = await getSession(serial, profile)
   } catch (err) {
     console.error(`[${serial}] start failed:`, err.message)
-    return ws.close(1011, 'start failed')
+    return viewer.close(1011, 'start failed'), null
   }
-  if (ws.readyState !== ws.OPEN) return
-  session.addClient(ws)
+  if (viewer.readyState !== viewer.OPEN) return null
+  session.addClient(viewer)
+  return session
+}
+
+// One WebSocket per phone stream (/ws?serial=&profile=).
+async function onViewer(ws, params) {
+  const session = await attachViewer(ws, params.get('serial') || '', params.get('profile'))
+  if (!session) return
   ws.on('message', (data, isBinary) => {
     if (isBinary) return
     try { session.handleInput(JSON.parse(data)) } catch {}
   })
   ws.on('close', () => session.removeClient(ws))
+}
+
+// Many phone streams over one WebSocket (/mux). Browsers open WebSockets to
+// one host one at a time, so 28 wall tiles with their own sockets took ~12 s
+// to connect over a 140 ms link; over one socket they all start at once.
+//   client → server (text): {op:'sub', id, serial, profile} | {op:'unsub', id}
+//                           | {op:'in', id, msg: <input message, see handleInput>}
+//   server → client: binary = u16 id + the /ws binary message;
+//                    text = the /ws text message as JSON plus `id`, or
+//                    {id, type:'closed', code, reason} when a stream ends.
+// Each stream looks like one /ws viewer to its Session.
+const MUX_BACKLOG = 4 << 20 // shared by every stream on the socket
+
+class MuxStream {
+  constructor(ws, id) {
+    this.ws = ws
+    this.id = id
+    this.header = Buffer.from([id >> 8, id & 0xff])
+    this.OPEN = 1
+    this.readyState = 1
+    this.session = null
+  }
+
+  get bufferedAmount() {
+    // Session skips a viewer above 1 MB; the socket carries every stream.
+    return this.ws.bufferedAmount > MUX_BACKLOG ? Infinity : 0
+  }
+
+  send(data) {
+    if (this.readyState !== 1 || this.ws.readyState !== this.ws.OPEN) return
+    if (typeof data === 'string') this.ws.send(JSON.stringify({ ...JSON.parse(data), id: this.id }))
+    else this.ws.send(Buffer.concat([this.header, data]))
+  }
+
+  // Called by Session.stop and attachViewer: tell the client, forget it.
+  close(code, reason) {
+    if (this.readyState !== 1) return
+    this.readyState = 3
+    if (this.ws.readyState === this.ws.OPEN) this.ws.send(JSON.stringify({ id: this.id, type: 'closed', code, reason }))
+  }
+
+  end() {
+    this.readyState = 3
+    if (this.session) this.session.removeClient(this)
+  }
+}
+
+function onMux(ws) {
+  const streams = new Map() // id → MuxStream
+  ws.on('message', async (data, isBinary) => {
+    if (isBinary) return
+    let m
+    try { m = JSON.parse(data) } catch { return }
+    const id = Number(m.id)
+    if (!Number.isInteger(id) || id < 0 || id > 0xffff) return
+    if (m.op === 'sub') {
+      if (streams.has(id)) streams.get(id).end()
+      const stream = new MuxStream(ws, id)
+      streams.set(id, stream)
+      stream.session = await attachViewer(stream, String(m.serial || ''), m.profile)
+      // Unsubscribed (or socket closed) while the session was starting
+      if (stream.session && stream.readyState !== 1) stream.session.removeClient(stream)
+    } else if (m.op === 'unsub') {
+      const stream = streams.get(id)
+      if (stream) stream.end()
+      streams.delete(id)
+    } else if (m.op === 'in') {
+      const stream = streams.get(id)
+      if (stream && stream.session && stream.readyState === 1 && m.msg) {
+        try { stream.session.handleInput(m.msg) } catch {}
+      }
+    }
+  })
+  ws.on('close', () => {
+    for (const stream of streams.values()) stream.end()
+    streams.clear()
+  })
 }
 
 // Tunnels left by a previous run (crash, restart) are dead weight in adb.

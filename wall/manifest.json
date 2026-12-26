@@ -2,7 +2,7 @@
   "name": "Device Farm",
   "short_name": "DevFarm",
   "display": "standalone",
-  "start_url": "/",
+  "start_url": "/wall/",
   "scope": "/",
   "theme_color": "#1a1a2e",
   "background_color": "#1a1a2e",
