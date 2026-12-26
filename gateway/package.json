@@ -1,0 +1,14 @@
+{
+  "name": "farm-device-gateway",
+  "version": "0.1.0",
+  "private": true,
+  "description": "v3 device gateway: scrcpy-based screen streaming and control",
+  "main": "gateway.js",
+  "scripts": {
+    "start": "node gateway.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "ws": "^8.18.0"
+  }
+}

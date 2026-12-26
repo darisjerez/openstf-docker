@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Device Control (v3 prototype)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: #111; color: #ddd; font-family: -apple-system, system-ui, sans-serif; overscroll-behavior: none; }
+    body { display: flex; flex-direction: column; }
+
+    .switcher { display: flex; align-items: center; gap: 6px; padding: 6px 8px; background: #1a1a1a; border-bottom: 1px solid #333; user-select: none; -webkit-user-select: none; }
+    .switcher button { background: none; border: 0; color: #aaa; font-size: 26px; line-height: 1; padding: 4px 10px; cursor: pointer; }
+    .switcher button:disabled { opacity: 0.25; cursor: default; }
+    .switcher-center { flex: 1; min-width: 0; text-align: center; }
+    .device-name { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .device-sub { font-size: 11px; color: #777; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .dots { display: flex; justify-content: center; gap: 5px; margin-top: 5px; height: 6px; }
+    .dots span { width: 6px; height: 6px; border-radius: 50%; background: #444; transition: background 0.2s, transform 0.2s; }
+    .dots span.on { background: #2a5; transform: scale(1.3); }
+    .list-btn { font-size: 18px !important; }
+    .wall-link { color: #2a5; text-decoration: none; font-size: 14px; padding: 6px 4px 6px 2px; white-space: nowrap; }
+
+    /* Native horizontal scroll with snap points, like App View on the wall:
+       swiping uses the browser's own touch physics. Touches on the phone
+       screen (touch-action: none) go to the phone; the side gutters scroll. */
+    .stage { flex: 1; min-height: 0; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
+    .stage::-webkit-scrollbar { display: none; }
+    .slide { flex: 0 0 100%; height: 100%; scroll-snap-align: center; scroll-snap-stop: always; position: relative; display: flex; align-items: center; justify-content: center; padding: 8px max(44px, 11vw); }
+    .slide::before, .slide::after { position: absolute; top: 50%; transform: translateY(-50%); color: #3a3a3a; font-size: 30px; pointer-events: none; }
+    .slide::before { content: '\2039'; left: max(14px, 4vw); }
+    .slide::after { content: '\203A'; right: max(14px, 4vw); }
+    body.single .slide { padding: 8px; }
+    body.single .slide::before, body.single .slide::after { display: none; }
+    .slide .placeholder { color: #555; font-size: 13px; text-align: center; line-height: 1.6; }
+    .slide canvas { max-width: 100%; max-height: 100%; background: #000; border-radius: 6px; touch-action: none; cursor: pointer; outline: none; }
+    .slide canvas:focus { box-shadow: 0 0 0 2px #2a5; }
+    .slide .message { position: absolute; color: #888; font-size: 14px; text-align: center; padding: 20px; pointer-events: none; }
+    .slide .message.error { color: #f55; }
+
+    .navbar { display: flex; justify-content: center; gap: 6px; padding: 8px; background: #1a1a1a; border-top: 1px solid #333; flex-wrap: wrap; }
+    .navbar button { background: #222; color: #ddd; border: 1px solid #444; border-radius: 6px; padding: 8px 12px; font-size: 14px; cursor: pointer; min-width: 44px; }
+    .navbar button:active, .navbar button.active { background: #2a5; color: #fff; border-color: #2a5; }
+
+    .sheet { position: fixed; inset: 0; background: rgba(0,0,0,0.6); display: none; align-items: flex-end; justify-content: center; z-index: 10; }
+    .sheet.open { display: flex; }
+    .sheet-body { background: #1c1c1c; width: 100%; max-width: 480px; max-height: 70vh; overflow-y: auto; border-radius: 12px 12px 0 0; padding: 8px 0 20px; }
+    .sheet-body button { display: block; width: 100%; text-align: left; background: none; border: 0; color: #ddd; padding: 12px 18px; font-size: 15px; cursor: pointer; }
+    .sheet-body button.current { color: #2a5; font-weight: 600; }
+    .sheet-body button small { color: #777; margin-left: 6px; }
+
+    /* Focusable but invisible: the phone's own keyboard types into this. */
+    #kbd { position: fixed; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; font-size: 16px; border: 0; padding: 0; resize: none; }
+  </style>
+</head>
+<body>
+
+<div class="switcher" id="switcher">
+  <a class="wall-link" id="wall-link" href="/wall/" hidden>&#8249; Wall</a>
+  <button id="prev" title="Previous phone (Alt+←)">&#8249;</button>
+  <div class="switcher-center">
+    <div class="device-name" id="device-name">loading devices…</div>
+    <div class="device-sub" id="device-sub"></div>
+    <div class="dots" id="dots"></div>
+  </div>
+  <button id="next" title="Next phone (Alt+→)">&#8250;</button>
+  <button class="list-btn" id="list-btn" title="All phones">&#9776;</button>
+</div>
+
+<div class="stage" id="stage"></div>
+
+<div class="navbar">
+  <button onclick="key(4)" title="Back">&#9664;</button>
+  <button onclick="key(3)" title="Home">&#9679;</button>
+  <button onclick="key(187)" title="Recent apps">&#9632;</button>
+  <button id="btn-kbd" title="Keyboard">&#9000;</button>
+  <button onclick="pasteFromClipboard()" title="Paste your clipboard into the phone">Paste</button>
+  <button onclick="cmd('notifications')" title="Notifications">&#9660;</button>
+  <button onclick="cmd('rotate')" title="Rotate">&#8635;</button>
+  <button onclick="key(25)" title="Volume down">&#8722;</button>
+  <button onclick="key(24)" title="Volume up">+</button>
+  <button onclick="key(26)" title="Power">&#9211;</button>
+</div>
+
+<div class="sheet" id="sheet"><div class="sheet-body" id="sheet-body"></div></div>
+
+<textarea id="kbd" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
+
+<script src="stream.js"></script>
+<script>
+const stage = document.getElementById('stage')
+const kbd = document.getElementById('kbd')
+
+// ── One live phone: a slide with its own stream (stream.js) and input ──
+// The current phone and its neighbours all stream, so a swipe lands on a
+// phone that is already live.
+
+class Viewer {
+  constructor(device, slide) {
+    this.device = device
+    this.serial = device.serial
+    this.active = false
+    this.fps = 0
+    this.pointers = new Set()
+
+    this.el = slide
+    this.canvas = document.createElement('canvas')
+    this.canvas.tabIndex = 0
+    this.canvas.width = 1
+    this.canvas.height = 1
+    this.messageEl = document.createElement('div')
+    this.messageEl.className = 'message'
+    this.placeholder = slide.querySelector('.placeholder')
+    this.placeholder.style.display = 'none'
+    this.el.append(this.canvas, this.messageEl)
+    this.bindInput()
+    this.stream = new GatewayStream({
+      serial: this.serial,
+      profile: 'full',
+      canvas: this.canvas,
+      onState: (state, reason) => {
+        if (state === 'live') this.showMessage('')
+        else if (state === 'connecting') this.showMessage('connecting…')
+        else this.showMessage('disconnected' + (reason ? ': ' + reason : '') + ' — retrying…', true)
+      },
+    })
+  }
+
+  get videoW() { return this.stream.videoW }
+  get videoH() { return this.stream.videoH }
+  get framesDropped() { return this.stream.framesDropped }
+
+  showMessage(text, isError) {
+    this.messageEl.textContent = text || ''
+    this.messageEl.className = 'message' + (isError ? ' error' : '')
+    this.messageEl.style.display = text ? '' : 'none'
+  }
+
+  send(obj) {
+    this.stream.send(obj)
+  }
+
+  toVideo(e) {
+    const r = this.canvas.getBoundingClientRect()
+    return {
+      x: Math.round((e.clientX - r.left) / r.width * this.videoW),
+      y: Math.round((e.clientY - r.top) / r.height * this.videoH),
+    }
+  }
+
+  bindInput() {
+    const c = this.canvas
+    const pointer = action => e => {
+      if (!this.active || !this.videoW) return
+      if (action !== 'down' && !this.pointers.has(e.pointerId)) return
+      e.preventDefault()
+      if (action === 'down') {
+        if (e.button > 0) return
+        c.setPointerCapture(e.pointerId)
+        this.pointers.add(e.pointerId)
+        if (document.activeElement !== kbd) c.focus({ preventScroll: true })
+      }
+      if (action === 'up' || action === 'cancel') this.pointers.delete(e.pointerId)
+      this.send({ t: 'touch', a: action, id: e.pointerId & 0xffff, ...this.toVideo(e) })
+    }
+    c.addEventListener('pointerdown', pointer('down'))
+    c.addEventListener('pointermove', pointer('move'))
+    c.addEventListener('pointerup', pointer('up'))
+    c.addEventListener('pointercancel', pointer('cancel'))
+    // Tapping the screen must not steal focus from the on-screen keyboard.
+    const keepKbdFocus = e => { if (document.activeElement === kbd) e.preventDefault() }
+    c.addEventListener('touchstart', keepKbdFocus, { passive: false })
+    c.addEventListener('mousedown', keepKbdFocus)
+    c.addEventListener('contextmenu', e => { e.preventDefault(); if (this.active) this.send({ t: 'back' }) })
+    c.addEventListener('wheel', e => {
+      if (!this.active || !this.videoW) return
+      e.preventDefault()
+      const unit = e.deltaMode === 1 ? 1 : 1 / 100 // lines vs pixels
+      this.send({ t: 'scroll', ...this.toVideo(e), dx: -e.deltaX * unit, dy: -e.deltaY * unit })
+    }, { passive: false })
+    c.addEventListener('keydown', e => onPhysicalKey(e))
+    c.addEventListener('paste', e => {
+      e.preventDefault()
+      const text = e.clipboardData.getData('text')
+      if (text) this.send({ t: 'paste', s: text })
+    })
+  }
+
+  // Release every finger still down, so a phone left mid-gesture doesn't
+  // keep a stuck touch when we switch away.
+  releasePointers() {
+    for (const id of this.pointers) this.send({ t: 'touch', a: 'cancel', id: id & 0xffff, x: 0, y: 0 })
+    this.pointers.clear()
+  }
+
+  destroy() {
+    this.releasePointers()
+    this.stream.close()
+    this.canvas.remove()
+    this.messageEl.remove()
+    this.placeholder.style.display = ''
+  }
+}
+
+// ── Carousel of phones ──
+// Every phone gets a slide (so scroll positions map to phones), but only the
+// current phone and its neighbours stream, so a swipe lands on a live phone.
+
+let devices = []
+let index = 0
+const slides = new Map()  // serial → slide element
+const viewers = new Map() // serial → Viewer (current + neighbours only)
+const current = () => viewers.get(devices[index] && devices[index].serial)
+
+function buildSlides() {
+  for (const v of viewers.values()) v.destroy()
+  viewers.clear()
+  slides.clear()
+  stage.innerHTML = ''
+  for (const d of devices) {
+    const el = document.createElement('div')
+    el.className = 'slide'
+    const ph = document.createElement('div')
+    ph.className = 'placeholder'
+    ph.innerText = `${d.model || 'Unknown'}\n${d.serial}`
+    el.appendChild(ph)
+    stage.appendChild(el)
+    slides.set(d.serial, el)
+  }
+  document.body.classList.toggle('single', devices.length < 2)
+}
+
+function wantedSerials() {
+  return [index - 1, index, index + 1].filter(i => i >= 0 && i < devices.length).map(i => devices[i].serial)
+}
+
+function syncViewers() {
+  const wanted = wantedSerials()
+  for (const [serial, v] of viewers) {
+    if (!wanted.includes(serial)) { v.destroy(); viewers.delete(serial) }
+  }
+  for (const serial of wanted) {
+    if (!viewers.has(serial)) viewers.set(serial, new Viewer(devices.find(d => d.serial === serial), slides.get(serial)))
+  }
+  for (const v of viewers.values()) {
+    const isCurrent = v.serial === devices[index].serial
+    if (v.active && !isCurrent) v.releasePointers()
+    v.active = isCurrent
+  }
+}
+
+function renderHeader() {
+  const d = devices[index]
+  document.getElementById('device-name').textContent = d ? `${d.model || 'Unknown'} (${d.serial})` : 'no online devices'
+  document.getElementById('prev').disabled = devices.length < 2
+  document.getElementById('next').disabled = devices.length < 2
+  const dots = document.getElementById('dots')
+  dots.innerHTML = devices.length > 1 && devices.length <= 30 ? devices.map((_, i) => `<span class="${i === index ? 'on' : ''}"></span>`).join('') : ''
+  renderSub()
+}
+
+function renderSub() {
+  const v = current()
+  const pos = devices.length ? `${index + 1} / ${devices.length}` : ''
+  const stats = v && v.videoW ? ` · ${v.videoW}×${v.videoH} · ${v.fps} fps` + (v.framesDropped ? ` · ${v.framesDropped} dropped` : '') : ''
+  document.getElementById('device-sub').textContent = pos + stats
+}
+
+setInterval(() => {
+  for (const v of viewers.values()) { v.fps = v.stream.framesShown; v.stream.framesShown = 0 }
+  renderSub()
+}, 1000)
+
+function setIndex(i) {
+  if (!devices.length) return
+  index = Math.max(0, Math.min(devices.length - 1, i))
+  syncViewers()
+  renderHeader()
+  history.replaceState(null, '', '?serial=' + encodeURIComponent(devices[index].serial))
+  localStorage.setItem('gateway_last_device', devices[index].serial)
+}
+
+function scrollToIndex(i, smooth) {
+  stage.scrollTo({ left: i * stage.clientWidth, behavior: smooth ? 'smooth' : 'instant' })
+}
+
+// The phone the user settles on becomes current.
+let scrollTimer = null
+function onScrollSettled() {
+  const i = Math.round(stage.scrollLeft / stage.clientWidth)
+  if (i !== index) setIndex(i)
+}
+stage.addEventListener('scroll', () => {
+  clearTimeout(scrollTimer)
+  scrollTimer = setTimeout(onScrollSettled, 120)
+})
+stage.addEventListener('scrollend', () => { clearTimeout(scrollTimer); onScrollSettled() })
+
+// Arrows wrap around; swiping stops at the ends.
+function go(delta) {
+  if (devices.length < 2) return
+  scrollToIndex((index + delta + devices.length) % devices.length, true)
+}
+function goTo(i) {
+  scrollToIndex(i, false)
+  setIndex(i)
+}
+document.getElementById('prev').onclick = () => go(-1)
+document.getElementById('next').onclick = () => go(1)
+
+window.addEventListener('resize', () => scrollToIndex(index, false))
+
+// List of all phones, for jumping straight to one.
+const sheet = document.getElementById('sheet')
+document.getElementById('list-btn').onclick = () => {
+  const body = document.getElementById('sheet-body')
+  body.innerHTML = ''
+  devices.forEach((d, i) => {
+    const b = document.createElement('button')
+    b.className = i === index ? 'current' : ''
+    b.innerHTML = `${i + 1}. ${d.model || 'Unknown'} <small>${d.serial}</small>`
+    b.onclick = () => { sheet.classList.remove('open'); goTo(i) }
+    body.appendChild(b)
+  })
+  sheet.classList.add('open')
+}
+sheet.onclick = e => { if (e.target === sheet) sheet.classList.remove('open') }
+
+async function loadDevices() {
+  const res = await fetch('api/devices')
+  const online = (await res.json()).filter(d => d.state === 'device')
+  // Only rebuild when the set of phones actually changed.
+  if (online.map(d => d.serial).join() === devices.map(d => d.serial).join()) return
+  const keep = devices[index] && devices[index].serial
+  devices = online
+  buildSlides()
+  if (!devices.length) return renderHeader()
+  const wanted = keep || new URLSearchParams(location.search).get('serial') || localStorage.getItem('gateway_last_device')
+  const i = Math.max(0, devices.findIndex(d => d.serial === wanted))
+  scrollToIndex(i, false)
+  setIndex(i)
+}
+
+// Pick up phones being plugged in or dropping off.
+setInterval(() => { if (document.visibilityState === 'visible') loadDevices().catch(() => {}) }, 10000)
+
+// ── Input to the current phone ──
+
+function send(obj) { const v = current(); if (v) v.send(obj) }
+function key(code, meta) { send({ t: 'key', code, meta: meta || 0 }) }
+function cmd(c) { send({ t: 'cmd', c }) }
+
+// Android KeyEvent codes for keys that aren't plain text.
+const KEYCODES = {
+  Backspace: 67, Enter: 66, Tab: 61, Escape: 111, Delete: 112,
+  ArrowUp: 19, ArrowDown: 20, ArrowLeft: 21, ArrowRight: 22,
+  Home: 122, End: 123, PageUp: 92, PageDown: 93,
+}
+const META_CTRL = 0x1000 | 0x2000 // META_CTRL_ON | META_CTRL_LEFT_ON
+const META_SHIFT = 0x1 | 0x40     // META_SHIFT_ON | META_SHIFT_LEFT_ON
+
+// Alt+←/→ switches phones from anywhere, including while a screen has focus.
+document.addEventListener('keydown', e => {
+  if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+    e.preventDefault()
+    e.stopPropagation()
+    go(e.key === 'ArrowRight' ? 1 : -1)
+  }
+}, true)
+
+// Physical keyboard while a phone screen has focus (desktop).
+function onPhysicalKey(e) {
+  if (e.isComposing || e.altKey) return
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') return // handled by the paste event
+  if ((e.ctrlKey || e.metaKey) && /^[a-z]$/i.test(e.key)) {
+    e.preventDefault()
+    key(29 + e.key.toLowerCase().charCodeAt(0) - 97, META_CTRL) // KEYCODE_A = 29
+    return
+  }
+  if (KEYCODES[e.key] !== undefined) {
+    e.preventDefault()
+    key(KEYCODES[e.key], e.shiftKey ? META_SHIFT : 0)
+    return
+  }
+  if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) {
+    e.preventDefault()
+    send({ t: 'text', s: e.key })
+  }
+}
+
+async function pasteFromClipboard() {
+  try {
+    const text = await navigator.clipboard.readText()
+    if (text) send({ t: 'paste', s: text })
+  } catch {
+    const text = prompt('Text to paste into the phone:')
+    if (text) send({ t: 'paste', s: text })
+  }
+}
+
+// On-screen keyboard (phones/tablets): type into a hidden textarea and send
+// the difference after every change. Diffing (instead of reading key events)
+// also covers autocorrect, swipe typing and IME composition.
+let kbdPrev = ''
+let composing = false
+
+function flushKbd() {
+  const now = kbd.value
+  let common = 0
+  while (common < kbdPrev.length && common < now.length && kbdPrev[common] === now[common]) common++
+  for (let i = 0; i < kbdPrev.length - common; i++) key(67)
+  const inserted = now.slice(common)
+  if (inserted) send({ t: 'text', s: inserted })
+  kbdPrev = now
+  if (now.length > 200 || now.endsWith('\n')) { kbd.value = ''; kbdPrev = '' }
+}
+
+kbd.addEventListener('compositionstart', () => { composing = true })
+kbd.addEventListener('compositionend', () => { composing = false; flushKbd() })
+kbd.addEventListener('input', () => { if (!composing) flushKbd() })
+// Backspace on an empty textarea produces no input event, so catch it here.
+kbd.addEventListener('keydown', e => {
+  if (e.key === 'Backspace' && kbd.value === '') { e.preventDefault(); key(67) }
+})
+
+const kbdBtn = document.getElementById('btn-kbd')
+kbdBtn.addEventListener('pointerdown', e => e.preventDefault()) // keep focus where it is
+kbdBtn.addEventListener('click', () => {
+  if (document.activeElement === kbd) {
+    kbd.blur()
+  } else {
+    kbd.value = ''
+    kbdPrev = ''
+    kbd.focus()
+  }
+})
+kbd.addEventListener('focus', () => kbdBtn.classList.add('active'))
+kbd.addEventListener('blur', () => kbdBtn.classList.remove('active'))
+
+// ── Start ──
+
+// Behind nginx the viewer lives at /gateway/, next to the wall: offer a way back.
+if (location.pathname.startsWith('/gateway/')) {
+  const link = document.getElementById('wall-link')
+  link.hidden = false
+  // Came from the wall or portal: go back to it, scroll position and all.
+  link.onclick = e => {
+    if (document.referrer && new URL(document.referrer).origin === location.origin && history.length > 1) {
+      e.preventDefault()
+      history.back()
+    }
+  }
+}
+
+if (!GatewayStream.supported()) {
+  document.getElementById('device-name').textContent = window.isSecureContext
+    ? 'This browser does not support WebCodecs video decoding.'
+    : 'Low-latency video needs HTTPS (or localhost).'
+} else {
+  loadDevices().catch(err => { document.getElementById('device-name').textContent = 'could not load devices: ' + err.message })
+}
+</script>
+</body>
+</html>

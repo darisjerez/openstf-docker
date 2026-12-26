@@ -1471,6 +1471,85 @@ async function startDevice(serial, model, note) {
   }
 }
 
+// ── v3: screen streams from the device gateway ──
+// Over HTTPS with the gateway behind nginx at /gateway/, tiles stream H.264
+// straight from the gateway: no STF token, no claiming. Tapping a screen opens
+// full control. Over plain HTTP (or without the gateway) the wall falls back
+// to STF as before.
+let gatewayMode = false
+
+function loadScript(src) {
+  return new Promise(resolve => {
+    const s = document.createElement('script')
+    s.src = src
+    s.onload = () => resolve(true)
+    s.onerror = () => resolve(false)
+    document.head.appendChild(s)
+  })
+}
+
+async function detectGateway() {
+  if (!window.isSecureContext || !('VideoDecoder' in window)) return false
+  if (!(await loadScript('/gateway/stream.js')) || !window.GatewayStream) return false
+  try {
+    return (await fetch('/gateway/api/devices')).ok
+  } catch {
+    return false
+  }
+}
+
+async function gatewayDevices() {
+  const res = await fetch('/gateway/api/devices')
+  if (!res.ok) throw new Error('gateway ' + res.status)
+  return (await res.json()).filter(d => d.state === 'device')
+}
+
+function startGatewayDevice(serial, model) {
+  const el = createDeviceEl(serial, model, '')
+  new GatewayStream({
+    serial,
+    profile: 'thumb',
+    canvas: el.canvas,
+    onState: state => {
+      if (state === 'live') {
+        el.status.className = 'status live'
+        el.status.innerText = 'live'
+      } else if (state === 'connecting') {
+        el.status.className = 'status connecting'
+        el.status.innerText = 'connecting...'
+      } else {
+        el.status.className = 'status error'
+        el.status.innerText = 'reconnecting...'
+      }
+    },
+  })
+  el.canvas.style.cursor = 'pointer'
+  el.canvas.title = 'Open full control'
+  el.canvas.onclick = () => openControl(serial)
+}
+
+// Full-quality control with swiping between phones. Opens in the top window
+// so it isn't squeezed inside the portal's iframe.
+function openControl(serial) {
+  sessionStorage.setItem('wall_scroll', String(window.scrollY))
+  ;(window.top || window).location.href = '/gateway/?serial=' + encodeURIComponent(serial)
+}
+
+// The page keeps growing while tiles, the toolbar and grouping settle, so
+// keep trying for a moment until the old position is reachable.
+function restoreWallScroll() {
+  const saved = sessionStorage.getItem('wall_scroll')
+  if (saved === null) return
+  sessionStorage.removeItem('wall_scroll')
+  const y = Number(saved)
+  let tries = 0
+  const attempt = () => {
+    window.scrollTo(0, y)
+    if (Math.abs(window.scrollY - y) > 2 && ++tries < 20) setTimeout(attempt, 100)
+  }
+  attempt()
+}
+
 function closePickers() {
   document.querySelectorAll('.duration-picker').forEach(p => p.remove())
 }
@@ -1811,9 +1890,14 @@ async function pollHealerForEvents() {
 // ── Device connect/disconnect detection ──
 async function pollDeviceChanges() {
   try {
-    const data = await api("GET", "/api/v1/devices")
-    if (!data.devices) return
-    const presentSerials = new Set(data.devices.filter(d => d.present).map(d => d.serial))
+    let presentSerials
+    if (gatewayMode) {
+      presentSerials = new Set((await gatewayDevices()).map(d => d.serial))
+    } else {
+      const data = await api("GET", "/api/v1/devices")
+      if (!data.devices) return
+      presentSerials = new Set(data.devices.filter(d => d.present).map(d => d.serial))
+    }
 
     // Detect new connections
     presentSerials.forEach(serial => {
@@ -2256,30 +2340,43 @@ async function toggleAppPicker(btn) {
 }
 
 async function init() {
-  const token = getToken()
-  if (!token) {
-    document.getElementById("setup").style.display = "block"
-    setStatus("no token configured")
-    return
+  gatewayMode = await detectGateway()
+
+  let devices
+  if (gatewayMode) {
+    setStatus("fetching devices...")
+    try {
+      devices = await gatewayDevices()
+    } catch (err) {
+      setStatus('<span style="color:#f00">device gateway unavailable</span>')
+      return
+    }
+  } else {
+    const token = getToken()
+    if (!token) {
+      document.getElementById("setup").style.display = "block"
+      setStatus("no token configured")
+      return
+    }
+
+    setStatus("fetching devices...")
+
+    let data
+    try {
+      data = await api("GET", "/api/v1/devices")
+    } catch (err) {
+      setStatus('<span style="color:#f00">API error — check token</span>')
+      return
+    }
+
+    if (!data.devices) {
+      setStatus('<span style="color:#f00">invalid response — check token</span>')
+      return
+    }
+
+    devices = data.devices.filter(d => d.present)
+    setStatus(`<span class="count">${devices.length}</span> devices found — claiming...`)
   }
-
-  setStatus("fetching devices...")
-
-  let data
-  try {
-    data = await api("GET", "/api/v1/devices")
-  } catch (err) {
-    setStatus('<span style="color:#f00">API error — check token</span>')
-    return
-  }
-
-  if (!data.devices) {
-    setStatus('<span style="color:#f00">invalid response — check token</span>')
-    return
-  }
-
-  const devices = data.devices.filter(d => d.present)
-  setStatus(`<span class="count">${devices.length}</span> devices found — claiming...`)
 
   // Register devices for bulk actions and grouping
   devices.forEach(d => {
@@ -2288,8 +2385,13 @@ async function init() {
   })
   previousDeviceSerials = new Set(devices.map(d => d.serial))
 
-  // Claim all devices in parallel
-  await Promise.all(devices.map(d => startDevice(d.serial, d.model, d.notes || '')))
+  if (gatewayMode) {
+    devices.forEach(d => startGatewayDevice(d.serial, d.model))
+    restoreWallScroll()
+  } else {
+    // Claim all devices in parallel
+    await Promise.all(devices.map(d => startDevice(d.serial, d.model, d.notes || '')))
+  }
 
   setStatus(`<span class="count">${devices.length}</span> devices streaming`)
 
@@ -2327,7 +2429,7 @@ async function init() {
 // Release devices when leaving the page
 window.addEventListener("beforeunload", () => {
   const token = getToken()
-  if (!token) return
+  if (gatewayMode || !token) return
   // Fire-and-forget release calls
   navigator.sendBeacon && api("GET", "/api/v1/user/devices").then(data => {
     if (data.devices) {
