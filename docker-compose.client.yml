@@ -92,11 +92,21 @@ services:
     depends_on:
       - rethinkdb
     network_mode: host
-    volumes: *license-volumes
+    volumes:
+      - ./license:/license:ro
+      - license-state:/license-state
+      - type: bind
+        source: /etc/machine-id
+        target: /host-id/machine-id
+        read_only: true
+        bind:
+          create_host_path: false
+      - device-info-data:/data
     ports:
       - "9109:9109"
     restart: unless-stopped
 
 volumes:
   rethinkdb-data:
+  device-info-data:
   license-state:

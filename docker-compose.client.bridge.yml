@@ -111,7 +111,16 @@ services:
     environment:
       - RETHINKDB_HOST=rethinkdb
       - RETHINKDB_PORT=28015
-    volumes: *license-volumes
+    volumes:
+      - ./license:/license:ro
+      - license-state:/license-state
+      - type: bind
+        source: /var/lib/docker/engine-id
+        target: /host-id/engine-id
+        read_only: true
+        bind:
+          create_host_path: false
+      - device-info-data:/data
     ports:
       - "9109:9109"
     restart: unless-stopped
@@ -122,4 +131,5 @@ networks:
 
 volumes:
   rethinkdb-data:
+  device-info-data:
   license-state:

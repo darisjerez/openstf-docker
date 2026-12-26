@@ -1,111 +1,96 @@
 const express = require('express')
-const r = require('rethinkdb')
+const fs = require('fs')
+const path = require('path')
 
 const PORT = 9109
-const DB = 'stf'
-const TABLE = 'device_info'
+// One JSON file: { serial: { label, account, password, activationDate, updatedAt } }.
+// Same shape as GET /api/device-info, so a v2 install migrates with
+//   curl -s http://localhost:9109/api/device-info > data/device-info/device-info.json
+const DATA_FILE = process.env.DEVICE_INFO_FILE || '/data/device-info.json'
 
 const app = express()
 app.use(express.json())
 
-async function getConn() {
-  return r.connect({
-    host: process.env.RETHINKDB_HOST || '127.0.0.1',
-    port: parseInt(process.env.RETHINKDB_PORT || '28015', 10),
-    db: DB,
-  })
-}
-
-// Returns true once the table exists. On a fresh install STF may not have
-// created the `stf` database yet, so the caller retries until it has.
-async function ensureTable() {
-  let conn
+function load() {
   try {
-    conn = await getConn()
-    const tables = await r.tableList().run(conn)
-    if (!tables.includes(TABLE)) {
-      await r.tableCreate(TABLE, { primaryKey: 'serial' }).run(conn)
-      console.log('Created table:', TABLE)
-    }
-    return true
+    return JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'))
   } catch (err) {
-    console.error('Failed to ensure table (retrying in 10s):', err.message)
-    return false
-  } finally {
-    if (conn) await conn.close()
+    if (err.code === 'ENOENT') return {}
+    // Never start with an empty store over a file we could not read — saving
+    // would wipe it.
+    console.error(`Cannot read ${DATA_FILE}: ${err.message}`)
+    process.exit(1)
   }
 }
 
-async function ensureTableWithRetry() {
-  while (!(await ensureTable())) {
-    await new Promise(resolve => setTimeout(resolve, 10000))
-  }
+const store = load()
+const hadStoreFile = fs.existsSync(DATA_FILE)
+
+// Write to a temp file and rename, so a crash mid-write never leaves a
+// truncated store behind.
+function save() {
+  const tmp = DATA_FILE + '.tmp'
+  fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true })
+  fs.writeFileSync(tmp, JSON.stringify(store, null, 2))
+  fs.renameSync(tmp, DATA_FILE)
 }
 
 // GET /api/device-info — all devices
-app.get('/api/device-info', async (_req, res) => {
-  let conn
-  try {
-    conn = await getConn()
-    const cursor = await r.table(TABLE).run(conn)
-    const docs = await cursor.toArray()
-    // Return as { serial: { label, account, password, activationDate } }
-    const result = {}
-    docs.forEach(d => {
-      const { serial, ...fields } = d
-      result[serial] = fields
-    })
-    res.json(result)
-  } catch (err) {
-    console.error('GET all error:', err.message)
-    res.status(500).json({ error: err.message })
-  } finally {
-    if (conn) await conn.close()
-  }
+app.get('/api/device-info', (_req, res) => {
+  res.json(store)
 })
 
 // GET /api/device-info/:serial — single device
-app.get('/api/device-info/:serial', async (req, res) => {
-  let conn
-  try {
-    conn = await getConn()
-    const doc = await r.table(TABLE).get(req.params.serial).run(conn)
-    if (!doc) return res.json({})
-    const { serial, ...fields } = doc
-    res.json(fields)
-  } catch (err) {
-    console.error('GET error:', err.message)
-    res.status(500).json({ error: err.message })
-  } finally {
-    if (conn) await conn.close()
-  }
+app.get('/api/device-info/:serial', (req, res) => {
+  res.json(store[req.params.serial] || {})
 })
 
 // PUT /api/device-info/:serial — upsert device info
-app.put('/api/device-info/:serial', async (req, res) => {
-  let conn
+app.put('/api/device-info/:serial', (req, res) => {
   try {
     const { label, account, password, activationDate } = req.body
-    const doc = {
-      serial: req.params.serial,
+    store[req.params.serial] = {
       label: label || '',
       account: account || '',
       password: password || '',
       activationDate: activationDate || '',
       updatedAt: Date.now()
     }
-    conn = await getConn()
-    await r.table(TABLE).insert(doc, { conflict: 'replace' }).run(conn)
+    save()
     res.json({ ok: true })
   } catch (err) {
     console.error('PUT error:', err.message)
     res.status(500).json({ error: err.message })
-  } finally {
-    if (conn) await conn.close()
   }
 })
 
+// Up to v2 the data lived in RethinkDB (stf.device_info). With no store file
+// yet, copy it over once. Edits made before the import finishes win.
+async function importFromRethinkDB() {
+  const r = require('rethinkdb')
+  const host = process.env.RETHINKDB_HOST || '127.0.0.1'
+  const port = parseInt(process.env.RETHINKDB_PORT || '28015', 10)
+  let conn
+  try {
+    conn = await r.connect({ host, port, db: 'stf', timeout: 5 })
+    if (!(await r.tableList().run(conn)).includes('device_info')) return
+    const docs = await (await r.table('device_info').run(conn)).toArray()
+    let added = 0
+    for (const { serial, ...fields } of docs) {
+      if (store[serial]) continue
+      store[serial] = fields
+      added++
+    }
+    if (added) save()
+    console.log(`Imported ${added} devices from RethinkDB ${host}:${port}`)
+  } catch (err) {
+    console.log(`No RethinkDB data imported (${err.message})`)
+  } finally {
+    if (conn) conn.close()
+  }
+}
+
 app.listen(PORT, () => {
-  console.log('Device info service running on :' + PORT)
+  console.log(`Device info service running on :${PORT} (${Object.keys(store).length} devices in ${DATA_FILE})`)
+  if (!hadStoreFile) importFromRethinkDB()
 })
-ensureTableWithRetry()

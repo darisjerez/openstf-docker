@@ -93,6 +93,8 @@ services:
     volumes:
       - ./device-info:/app
     command: sh -c "npm install && node device-info.js"
+    environment:
+      - DEVICE_INFO_FILE=/app/data/device-info.json
     depends_on:
       - rethinkdb
     network_mode: host

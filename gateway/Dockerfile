@@ -1,3 +1,19 @@
+# syntax=docker/dockerfile:1
+# Client image: ships only the obfuscated license loader and the encrypted
+# service bundle(s). Source and the code key stay in the build stage.
+# Build from the repo root with:
+#   --secret id=code_key,src=licensing/keys/code-key.txt -f gateway/Dockerfile .
+
+FROM node:18-alpine AS protect
+WORKDIR /build
+COPY common/protect/package.json common/protect/package-lock.json common/protect/
+RUN cd common/protect && npm ci --no-audit --no-fund
+COPY common/protect/ common/protect/
+COPY common/license-public-key.txt common/
+COPY gateway/gateway.js gateway/
+RUN --mount=type=secret,id=code_key,required=true \
+    node common/protect/build.js --src gateway --entries gateway.js --out /out --code-key-file /run/secrets/code_key
+
 FROM node:18-alpine
 RUN apk add --no-cache android-tools curl
 
@@ -12,11 +28,11 @@ RUN mkdir vendor \
      https://github.com/Genymobile/scrcpy/releases/download/v${SCRCPY_VERSION}/scrcpy-server-v${SCRCPY_VERSION} \
   && echo "${SCRCPY_SHA256}  vendor/scrcpy-server-v${SCRCPY_VERSION}" | sha256sum -c -
 
-COPY package.json ./
+COPY gateway/package.json ./
 RUN npm install --omit=dev --no-audit --no-fund
 
-COPY gateway.js ./
-COPY public ./public
+COPY gateway/public ./public
+COPY --from=protect /out/ ./
 
 EXPOSE 9110
-CMD ["node", "gateway.js"]
+CMD ["node", "loader.js", "gateway"]
