@@ -1277,9 +1277,9 @@ function createDeviceEl(serial, model, note) {
   const label = document.createElement("div")
   label.className = "label"
 
-  // Nickname: use STF note, then localStorage override, then empty
+  // Nickname: localStorage override, then STF note, then the saved rack label
   const savedNick = getDeviceNick(serial)
-  const nick = savedNick || note || ''
+  const nick = savedNick || note || getDeviceInfo(serial).label || ''
 
   const nickEl = document.createElement("span")
   nickEl.className = "label-nick"
@@ -2378,9 +2378,14 @@ async function init() {
     setStatus(`<span class="count">${devices.length}</span> devices found — claiming...`)
   }
 
+  // Preload device info from API into cache. Its rack labels are the
+  // fallback nickname: localStorage nicks don't follow the wall to a new
+  // address (e.g. the v3 HTTPS one).
+  await fetchAllDeviceInfo()
+
   // Register devices for bulk actions and grouping
   devices.forEach(d => {
-    const nick = getDeviceNick(d.serial) || d.notes || ''
+    const nick = getDeviceNick(d.serial) || d.notes || getDeviceInfo(d.serial).label || ''
     deviceRegistry.push({ serial: d.serial, model: d.model || '', nick })
   })
   previousDeviceSerials = new Set(devices.map(d => d.serial))
@@ -2402,8 +2407,6 @@ async function init() {
     applyGrouping()
   }
 
-  // Preload device info from API into cache
-  await fetchAllDeviceInfo()
 
   // Sync Spotify watcher toggle states from healer service
   await syncHealerStatus()
