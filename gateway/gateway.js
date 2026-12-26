@@ -367,7 +367,12 @@ class Session {
         this.requestKeyFrame()
         continue
       }
-      if (ws.needKey && !keyFrame) continue
+      if (ws.needKey && !keyFrame) {
+        // The key frame asked for while it was congested may have been
+        // skipped too: keep asking (1/s) now that it can take one.
+        this.requestKeyFrame()
+        continue
+      }
       ws.needKey = false
       ws.send(msg)
     }
