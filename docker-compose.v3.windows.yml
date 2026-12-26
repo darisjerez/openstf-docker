@@ -1,5 +1,13 @@
-# Offline license (see CLIENT_INSTALL*.md): every licensed service mounts the
-# same license file, state volume and machine identity (Docker engine ID (Docker Desktop VM — resetting Docker Desktop requires a new license)).
+# v3 for Windows (Docker Desktop, bridge network). The device gateway replaces
+# STF and RethinkDB; the wall is the only UI. Docker Desktop has no USB
+# pass-through, so ADB runs on the Windows host with -a (all interfaces) and
+# the containers reach it, and the gateway's per-phone `adb forward` ports, at
+# host.docker.internal. The wall is published on 127.0.0.1:8088 only and
+# served over HTTPS by Tailscale Serve (the installer sets that up).
+
+# Offline license: every licensed service mounts the same license file, state
+# volume and machine identity (Docker engine ID; resetting Docker Desktop
+# requires a new license).
 x-license-volumes: &license-volumes
   - ./license:/license:ro
   - license-state:/license-state
@@ -11,56 +19,36 @@ x-license-volumes: &license-volumes
       create_host_path: false
 
 services:
-  rethinkdb:
-    image: rethinkdb:2.4
-    container_name: stf-rethinkdb
+  gateway:
+    image: ghcr.io/darisjerez/openstf-gateway:${STF_IMAGE_TAG:-latest}
+    container_name: device-gateway
     networks: [stfnet]
-    volumes:
-      - rethinkdb-data:/data
+    environment:
+      - ADB_HOST=host.docker.internal
+      - ADB_PORT=5037
+      # Not published: only the wall's nginx on stfnet reaches it.
+      - GATEWAY_BIND=0.0.0.0
+    volumes: *license-volumes
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://127.0.0.1:8080"]
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:9110/healthz"]
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 10s
-    restart: unless-stopped
-
-  stf:
-    image: devicefarmer/stf:3.7.7
-    container_name: stf
-    depends_on:
-      - rethinkdb
-    networks: [stfnet]
-    ports:
-      - "7100:7100"   # web UI
-      - "7110:7110"   # websocket
-      - "7400-7500:7400-7500"  # provider port range (device workers)
-    environment:
-      - RETHINKDB_PORT_28015_TCP=tcp://rethinkdb:28015
-      - STF_LOCAL_GROUP_TIMEOUT=2000000
-    command: >
-      stf local
-      --public-ip ${PUBLIC_IP}
-      --adb-host host.docker.internal
-      --adb-port 5037
-      --allow-remote
-      --group-timeout 2000000
-      --no-screen-reset
-      --no-cleanup
-      --lock-rotation true
-      --mute-master always
-      --provider-min-port 7400
-      --provider-max-port 7500
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
     restart: unless-stopped
 
   nginx:
     image: ghcr.io/darisjerez/openstf-wall-bridge:${STF_IMAGE_TAG:-latest}
-    container_name: stf-nginx
+    container_name: openstf-wall
     networks: [stfnet]
+    depends_on:
+      - gateway
+      - spotify-healer
+      - device-monitor
+      - device-info
     ports:
-      - "80:80"
+      - "127.0.0.1:8088:8088"
     restart: unless-stopped
 
   spotify-healer:
@@ -105,21 +93,28 @@ services:
   device-info:
     image: ghcr.io/darisjerez/openstf-device-info:${STF_IMAGE_TAG:-latest}
     container_name: device-info
-    depends_on:
-      - rethinkdb
     networks: [stfnet]
     environment:
-      - RETHINKDB_HOST=rethinkdb
+      # Upgrades from v2: on first start it imports labels/accounts from the
+      # old RethinkDB container while it is still running (setup.ps1 removes
+      # it afterwards). Fresh installs just log that there is nothing to import.
+      - RETHINKDB_HOST=stf-rethinkdb
       - RETHINKDB_PORT=28015
-    volumes: *license-volumes
-    ports:
-      - "9109:9109"
+    volumes:
+      - ./license:/license:ro
+      - license-state:/license-state
+      - type: bind
+        source: /var/lib/docker/engine-id
+        target: /host-id/engine-id
+        read_only: true
+        bind:
+          create_host_path: false
+      - device-info-data:/data
     restart: unless-stopped
 
 networks:
   stfnet:
-    driver: bridge
 
 volumes:
-  rethinkdb-data:
+  device-info-data:
   license-state:

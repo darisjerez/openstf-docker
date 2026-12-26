@@ -1,5 +1,5 @@
 {
-  "name": "stf-monitor",
+  "name": "device-monitor",
   "version": "1.0.0",
   "private": true,
   "dependencies": {

@@ -1,5 +1,10 @@
-# Offline license (see CLIENT_INSTALL*.md): every licensed service mounts the
-# same license file, state volume and machine identity (host machine ID).
+# v3 (Linux): the device gateway replaces STF and RethinkDB. The wall is the
+# only UI and is served over HTTPS by Tailscale Serve (see CLIENT_INSTALL_V3.md):
+#   tailscale serve --bg --https=443 http://127.0.0.1:8088
+# Needs the host ADB server (adb.service) running on 127.0.0.1:5037.
+
+# Offline license: every licensed service mounts the same license file, state
+# volume and machine identity (host machine ID).
 x-license-volumes: &license-volumes
   - ./license:/license:ro
   - license-state:/license-state
@@ -11,50 +16,29 @@ x-license-volumes: &license-volumes
       create_host_path: false
 
 services:
-  rethinkdb:
-    image: rethinkdb:2.4
-    container_name: stf-rethinkdb
+  gateway:
+    image: ghcr.io/darisjerez/openstf-gateway:${STF_IMAGE_TAG:-latest}
+    container_name: device-gateway
     network_mode: host
-    volumes:
-      - rethinkdb-data:/data
+    volumes: *license-volumes
+    environment:
+      # Loopback for local checks, docker0 for the wall's nginx. Never the LAN:
+      # the gateway has no login of its own; the tailnet is the access control.
+      - GATEWAY_BIND=127.0.0.1,172.17.0.1
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://127.0.0.1:8080"]
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:9110/healthz"]
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 10s
-    restart: unless-stopped
-
-  stf:
-    image: devicefarmer/stf:3.7.7
-    container_name: stf
-    depends_on:
-      - rethinkdb
-    network_mode: host
-    privileged: true
-    volumes:
-      - /dev/bus/usb:/dev/bus/usb
-    environment:
-      - RETHINKDB_PORT_28015_TCP=tcp://127.0.0.1:28015
-      - STF_LOCAL_GROUP_TIMEOUT=2000000
-    command: >
-      stf local
-      --public-ip ${PUBLIC_IP}
-      --adb-host 127.0.0.1
-      --adb-port 5037
-      --allow-remote
-      --group-timeout 2000000
-      --no-screen-reset
-      --no-cleanup
-      --lock-rotation true
-      --mute-master always
     restart: unless-stopped
 
   nginx:
     image: ghcr.io/darisjerez/openstf-wall:${STF_IMAGE_TAG:-latest}
-    container_name: stf-nginx
+    container_name: openstf-wall
+    depends_on:
+      - gateway
     ports:
-      - "80:80"
+      - "127.0.0.1:8088:8088"
     restart: unless-stopped
 
   spotify-healer:
@@ -62,8 +46,6 @@ services:
     container_name: spotify-healer
     network_mode: host
     volumes: *license-volumes
-    ports:
-      - "9106:9106"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://127.0.0.1:9106/metrics"]
       interval: 30s
@@ -77,8 +59,6 @@ services:
     command: ["node", "loader.js", "device-monitor"]
     network_mode: host
     volumes: *license-volumes
-    ports:
-      - "9107:9107"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://127.0.0.1:9107/metrics"]
       interval: 30s
@@ -89,14 +69,21 @@ services:
   device-info:
     image: ghcr.io/darisjerez/openstf-device-info:${STF_IMAGE_TAG:-latest}
     container_name: device-info
-    depends_on:
-      - rethinkdb
     network_mode: host
-    volumes: *license-volumes
-    ports:
-      - "9109:9109"
+    volumes:
+      - ./license:/license:ro
+      - license-state:/license-state
+      - type: bind
+        source: /etc/machine-id
+        target: /host-id/machine-id
+        read_only: true
+        bind:
+          create_host_path: false
+      # On first start it imports labels/accounts from a v2 RethinkDB still
+      # running on 127.0.0.1:28015, if there is one.
+      - device-info-data:/data
     restart: unless-stopped
 
 volumes:
-  rethinkdb-data:
+  device-info-data:
   license-state:

@@ -2,7 +2,7 @@
 # Usage: ./scripts/provision-device.sh <serial>
 #        ./scripts/provision-device.sh --all
 #
-# Automates setting up a new Android device for the STF device farm.
+# Automates setting up a new Android device for the OpenSTF device farm.
 
 set -euo pipefail
 

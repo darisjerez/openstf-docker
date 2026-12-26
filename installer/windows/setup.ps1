@@ -3,16 +3,17 @@
   (also safe to re-run for upgrades/repairs).
 
   Downloads adb, writes .env, logs in to GHCR, pulls images, reads this
-  machine's license code, installs the license file if given, and starts the
-  stack. Result for the wizard: install-status.txt (ready | needs-license |
-  license-error) + install-detail.txt. Exit code != 0 = failed (see logs\setup.log).
+  machine's license code, installs the license file if given, starts the
+  stack (moving a v2/STF install over to v3) and publishes the wall over HTTPS
+  with Tailscale Serve. Result for the wizard: install-status.txt (ready |
+  needs-license | license-error) + install-detail.txt, and wall-url.txt.
+  Exit code != 0 = failed (see logs\setup.log).
 #>
 param(
   [Parameter(Mandatory)][string]$InstallDir,
   [string]$ImageTag = "latest",
   [string]$GhcrUser = "",
   [string]$TokenFile = "",
-  [string]$PublicIp = "",
   [string]$LicenseFile = "",
   [string]$Lang = "en"
 )
@@ -23,7 +24,7 @@ param(
 $ErrorActionPreference = "Continue"
 $ProgressPreference = "SilentlyContinue"   # Invoke-WebRequest is very slow with a progress bar
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-$compose = Join-Path $InstallDir "docker-compose.client.bridge.yml"
+$compose = Join-Path $InstallDir "docker-compose.v3.windows.yml"
 $envFile = Join-Path $InstallDir ".env"
 $licenseDir = Join-Path $InstallDir "license"
 $licensePath = Join-Path $licenseDir "license.json"
@@ -86,25 +87,11 @@ try {
       if ($_ -match "^\s*([A-Z_]+)\s*=\s*(.*)$") { $vars[$matches[1]] = $matches[2].Trim() }
     }
   }
-  # Keep the address chosen at install time (e.g. a Tailscale IP) on re-runs
-  # such as "Install license file" - only auto-detect on first install.
-  if (-not $PublicIp -and $vars["PUBLIC_IP"]) { $PublicIp = $vars["PUBLIC_IP"] }
-  if (-not $PublicIp) {
-    # LAN address of the interface that has the default route
-    $route = Get-NetRoute -DestinationPrefix "0.0.0.0/0" -ErrorAction SilentlyContinue | Sort-Object RouteMetric | Select-Object -First 1
-    if ($route) {
-      $PublicIp = (Get-NetIPAddress -InterfaceIndex $route.InterfaceIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue | Select-Object -First 1).IPAddress
-    }
-  }
-  if ($PublicIp) { $vars["PUBLIC_IP"] = $PublicIp }
-  if (-not $vars["PUBLIC_IP"]) { $vars["PUBLIC_IP"] = "127.0.0.1" }
+  # PUBLIC_IP was only used by STF (v2)
+  $vars.Remove("PUBLIC_IP")
   $vars["STF_IMAGE_TAG"] = $ImageTag
   ($vars.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) | Set-Content -Path $envFile -Encoding ASCII -ErrorAction Stop
-  Write-Host "PUBLIC_IP=$($vars['PUBLIC_IP'])  STF_IMAGE_TAG=$ImageTag"
-  # STF only accepts logins on the address it was started with, so shortcuts
-  # must use PUBLIC_IP rather than localhost
-  $appUrl = "http://$($vars['PUBLIC_IP'])/"
-  Set-Content -Path (Join-Path $InstallDir "OpenSTF.url") -Value "[InternetShortcut]`r`nURL=$appUrl" -Encoding ASCII
+  Write-Host "STF_IMAGE_TAG=$ImageTag"
 
   # --- 4. GHCR login --------------------------------------------------------
   if ($TokenFile -and (Test-Path $TokenFile)) {
@@ -148,7 +135,13 @@ try {
     Copy-Item -Path $LicenseFile -Destination $licensePath -Force -ErrorAction Stop
   }
 
-  # --- 8. Autostart at logon ------------------------------------------------
+  # --- 8. HTTPS via Tailscale Serve ------------------------------------------
+  Step "Publishing the wall over HTTPS (Tailscale)..." "Publicando el muro por HTTPS (Tailscale)..."
+  & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "tailscale-serve.ps1") -InstallDir $InstallDir -Lang $Lang
+  $appUrl = (Get-Content (Join-Path $InstallDir "wall-url.txt") -Raw -ErrorAction SilentlyContinue)
+  $appUrl = if ($appUrl) { $appUrl.Trim() } else { "http://localhost:8088/" }
+
+  # --- 9. Autostart at logon ------------------------------------------------
   $autostart = Join-Path $InstallDir "scripts\windows-autostart.ps1"
   & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $autostart -Install | Out-Null
 
@@ -161,8 +154,12 @@ try {
     exit 0
   }
 
-  # --- 9. Start the stack and confirm the license ---------------------------
+  # --- 10. Start the stack and confirm the license --------------------------
   Step "Starting OpenSTF..." "Iniciando OpenSTF..."
+  # Upgrading from v2 (STF): the old RethinkDB must be running when the new
+  # device-info starts for the first time, so it can copy labels/accounts.
+  $v2 = @(docker ps -a --format "{{.Names}}" 2>$null | Where-Object { $_ -in @("stf", "stf-rethinkdb") })
+  if ($v2 -contains "stf-rethinkdb") { docker start stf-rethinkdb 2>&1 | Out-Null }
   & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $autostart
   $deadline = (Get-Date).AddMinutes(2)
   $licenseLine = $null
@@ -172,6 +169,23 @@ try {
   } while (-not $licenseLine -and (Get-Date) -lt $deadline)
 
   if ("$licenseLine" -match "^\[license\] ok") {
+    if ($v2) {
+      Step "Moving device labels and accounts from v2..." "Migrando etiquetas y cuentas de dispositivos desde v2..."
+      $deadline = (Get-Date).AddMinutes(1)
+      do {
+        Start-Sleep -Seconds 2
+        $imported = docker logs device-info 2>&1 | Where-Object { "$_" -match "Imported \d+ devices|No RethinkDB data imported" } | Select-Object -First 1
+      } while (-not $imported -and (Get-Date) -lt $deadline)
+      Write-Host "$imported"
+      if ("$imported" -match "^Imported") {
+        # STF and RethinkDB are retired in v3. The RethinkDB volume is kept.
+        docker rm -f $v2 2>&1 | Out-Null
+        Write-Host (T "Removed the old STF containers" "Se eliminaron los contenedores antiguos de STF")
+      } else {
+        Write-Host (T "Old STF containers kept: device info was not imported (see 'docker logs device-info')" `
+                      "Se conservaron los contenedores antiguos de STF: no se importó la información de dispositivos (vea 'docker logs device-info')") -ForegroundColor Yellow
+      }
+    }
     Finish "ready" "$licenseLine"
     Write-Host ""
     Write-Host (T "OpenSTF is running: $appUrl" "OpenSTF está funcionando: $appUrl") -ForegroundColor Green

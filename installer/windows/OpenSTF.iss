@@ -40,23 +40,30 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
-Source: "..\..\docker-compose.client.bridge.yml"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\docker-compose.v3.windows.yml"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\scripts\windows-autostart.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
 Source: "..\..\scripts\windows-preflight.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
 Source: "setup.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
 Source: "install-license.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
+Source: "tailscale-serve.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
 Source: "openstf.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Dirs]
 Name: "{app}\license"
 Name: "{app}\logs"
 
+[InstallDelete]
+; v2 (STF) stack file, replaced by docker-compose.v3.windows.yml
+Type: files; Name: "{app}\docker-compose.client.bridge.yml"
+
 [INI]
-Filename: "{app}\OpenSTF.url"; Section: "InternetShortcut"; Key: "URL"; String: "http://localhost/"
+; Placeholder until setup.ps1 writes the HTTPS (Tailscale) address
+Filename: "{app}\OpenSTF.url"; Section: "InternetShortcut"; Key: "URL"; String: "http://localhost:8088/"
 
 [Icons]
 Name: "{group}\OpenSTF"; Filename: "{app}\OpenSTF.url"; IconFilename: "{app}\openstf.ico"
 Name: "{group}\{cm:InstallLicense}"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\scripts\install-license.ps1"" -Lang {language}"; WorkingDir: "{app}"
+Name: "{group}\{cm:EnableHttps}"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\scripts\tailscale-serve.ps1"" -InstallDir ""{app}"" -Interactive -Lang {language}"; WorkingDir: "{app}"
 Name: "{group}\{cm:Diagnostics}"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -NoExit -File ""{app}\scripts\windows-preflight.ps1"""; WorkingDir: "{app}"
 Name: "{group}\{cm:UninstallProgram,OpenSTF}"; Filename: "{uninstallexe}"
 Name: "{userdesktop}\OpenSTF"; Filename: "{app}\OpenSTF.url"; IconFilename: "{app}\openstf.ico"; Tasks: desktopicon
@@ -66,7 +73,7 @@ Filename: "{app}\OpenSTF.url"; Description: "{cm:OpenNow}"; Flags: postinstall s
 
 [UninstallRun]
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\scripts\windows-autostart.ps1"" -Uninstall"; Flags: runhidden; RunOnceId: "RemoveAutostart"
-Filename: "docker.exe"; Parameters: "compose -f ""{app}\docker-compose.client.bridge.yml"" --env-file ""{app}\.env"" down"; WorkingDir: "{app}"; Flags: runhidden; RunOnceId: "StackDown"
+Filename: "docker.exe"; Parameters: "compose -f ""{app}\docker-compose.v3.windows.yml"" --env-file ""{app}\.env"" down"; WorkingDir: "{app}"; Flags: runhidden; RunOnceId: "StackDown"
 
 [UninstallDelete]
 ; Data volumes (database, license state) and license\ are kept for reinstalls
@@ -76,6 +83,8 @@ Type: files; Name: "{app}\.env"
 Type: files; Name: "{app}\machine-code.txt"
 Type: files; Name: "{app}\install-status.txt"
 Type: files; Name: "{app}\install-detail.txt"
+Type: files; Name: "{app}\wall-url.txt"
+Type: files; Name: "{app}\tailscale-status.txt"
 
 [CustomMessages]
 en.DockerMissing=Docker Desktop is required but was not found on this computer.%n%nInstall Docker Desktop, open it once and wait until it is running, then run this setup again.%n%nOpen the Docker Desktop download page now?
@@ -90,16 +99,6 @@ en.TokenLabel=Access token:
 es.TokenLabel=Token de acceso:
 en.TokenRequired=Please enter the access token from your vendor.
 es.TokenRequired=Ingrese el token de acceso de su proveedor.
-en.NetTitle=Network
-es.NetTitle=Red
-en.NetDesc=How other computers reach this device farm
-es.NetDesc=Cómo acceden otros equipos a esta granja de dispositivos
-en.NetIntro=Leave blank to detect this computer's LAN address automatically.
-es.NetIntro=Déjelo en blanco para detectar automáticamente la dirección de red local de este equipo.
-en.NetLabel=LAN IP address (optional), e.g. 192.168.1.50:
-es.NetLabel=Dirección IP local (opcional), p. ej. 192.168.1.50:
-en.NetInvalid=Enter an IPv4 address like 192.168.1.50, or leave it blank.
-es.NetInvalid=Ingrese una dirección IPv4 como 192.168.1.50, o déjela en blanco.
 en.LicTitle=License
 es.LicTitle=Licencia
 en.LicDesc=License file from your vendor
@@ -112,8 +111,10 @@ en.LicFilter=License file (*.json)|*.json|All files (*.*)|*.*
 es.LicFilter=Archivo de licencia (*.json)|*.json|Todos los archivos (*.*)|*.*
 en.Running=Setting up OpenSTF - follow the progress in the console window (downloading images can take several minutes)...
 es.Running=Configurando OpenSTF - siga el progreso en la ventana de consola (la descarga de imágenes puede tardar varios minutos)...
-en.FinishReady=OpenSTF is installed and running.%n%nOpen it from the OpenSTF shortcut on the desktop or in the Start Menu.
-es.FinishReady=OpenSTF está instalado y en funcionamiento.%n%nÁbralo desde el acceso directo OpenSTF del escritorio o del Menú Inicio.
+en.FinishReady=OpenSTF is installed and running.%n%nOpen the wall from any phone or computer on your tailnet:%n%n%1%n%nThe OpenSTF shortcut on the desktop and in the Start Menu opens the same address.
+es.FinishReady=OpenSTF está instalado y en funcionamiento.%n%nAbra el muro desde cualquier teléfono o equipo de su tailnet:%n%n%1%n%nEl acceso directo OpenSTF del escritorio y del Menú Inicio abre la misma dirección.
+en.FinishReadyNoHttps=OpenSTF is installed and running on this PC: %1%n%nIt is not reachable from phones yet:%n%n%2
+es.FinishReadyNoHttps=OpenSTF está instalado y funcionando en este equipo: %1%n%nTodavía no es accesible desde teléfonos:%n%n%2
 en.FinishNeedsLicense=OpenSTF is installed but needs a license to run.%n%nSend this machine code to your vendor (already copied to the clipboard):%n%n%1%n%nWhen you receive the license file, open Start Menu > OpenSTF > Install license file.
 es.FinishNeedsLicense=OpenSTF está instalado pero necesita una licencia para funcionar.%n%nEnvíe este código de máquina a su proveedor (ya está copiado al portapapeles):%n%n%1%n%nCuando reciba el archivo de licencia, abra Menú Inicio > OpenSTF > Instalar licencia.
 en.FinishLicenseError=OpenSTF is installed but the license was not accepted:%n%n%1%n%nSend this machine code to your vendor for a new license (copied to the clipboard):%n%n%2%n%nThen open Start Menu > OpenSTF > Install license file.
@@ -122,6 +123,8 @@ en.FinishFailed=Setup copied the files but could not finish configuring OpenSTF.
 es.FinishFailed=El instalador copió los archivos pero no pudo terminar de configurar OpenSTF.%n%nLos detalles están en:%n%1%n%nCorrija el problema y vuelva a ejecutar el instalador, o envíe ese archivo a su proveedor.
 en.InstallLicense=Install license file
 es.InstallLicense=Instalar licencia
+en.EnableHttps=Enable HTTPS (Tailscale)
+es.EnableHttps=Activar HTTPS (Tailscale)
 en.Diagnostics=Diagnostics
 es.Diagnostics=Diagnóstico
 en.OpenNow=Open OpenSTF now
@@ -130,11 +133,12 @@ es.OpenNow=Abrir OpenSTF ahora
 [Code]
 var
   TokenPage: TInputQueryWizardPage;
-  NetPage: TInputQueryWizardPage;
   LicensePage: TInputFileWizardPage;
   SetupStatus: String;
   MachineCode: String;
   LicenseReason: String;
+  WallUrl: String;
+  TailscaleStatus: String;
 
 function DockerInstalled: Boolean;
 var
@@ -163,37 +167,8 @@ begin
   TokenPage := CreateInputQueryPage(wpSelectDir, CustomMessage('TokenTitle'), CustomMessage('TokenDesc'), CustomMessage('TokenIntro'));
   TokenPage.Add(CustomMessage('TokenLabel'), True);
 
-  NetPage := CreateInputQueryPage(TokenPage.ID, CustomMessage('NetTitle'), CustomMessage('NetDesc'), CustomMessage('NetIntro'));
-  NetPage.Add(CustomMessage('NetLabel'), False);
-
-  LicensePage := CreateInputFilePage(NetPage.ID, CustomMessage('LicTitle'), CustomMessage('LicDesc'), CustomMessage('LicIntro'));
+  LicensePage := CreateInputFilePage(TokenPage.ID, CustomMessage('LicTitle'), CustomMessage('LicDesc'), CustomMessage('LicIntro'));
   LicensePage.Add(CustomMessage('LicLabel'), CustomMessage('LicFilter'), '.json');
-end;
-
-{ Blank, or four dot-separated numbers 0-255 }
-function ValidIp(S: String): Boolean;
-var
-  Part: String;
-  Parts, P, N: Integer;
-begin
-  Result := True;
-  if S = '' then Exit;
-  Parts := 0;
-  S := S + '.';
-  while S <> '' do
-  begin
-    P := Pos('.', S);
-    Part := Copy(S, 1, P - 1);
-    Delete(S, 1, P);
-    N := StrToIntDef(Part, -1);
-    if (Part = '') or (Length(Part) > 3) or (N < 0) or (N > 255) then
-    begin
-      Result := False;
-      Exit;
-    end;
-    Parts := Parts + 1;
-  end;
-  Result := Parts = 4;
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
@@ -203,11 +178,6 @@ begin
      not FileExists(ExpandConstant('{app}\.env')) then
   begin
     MsgBox(CustomMessage('TokenRequired'), mbError, MB_OK);
-    Result := False;
-  end;
-  if (CurPageID = NetPage.ID) and not ValidIp(Trim(NetPage.Values[0])) then
-  begin
-    MsgBox(CustomMessage('NetInvalid'), mbError, MB_OK);
     Result := False;
   end;
 end;
@@ -245,8 +215,6 @@ begin
             ' -ImageTag "{#AppVersion}" -GhcrUser "{#GhcrUser}" -Lang ' + ActiveLanguage;
   if TokenFile <> '' then
     Params := Params + ' -TokenFile "' + TokenFile + '"';
-  if Trim(NetPage.Values[0]) <> '' then
-    Params := Params + ' -PublicIp "' + Trim(NetPage.Values[0]) + '"';
   if Trim(LicensePage.Values[0]) <> '' then
     Params := Params + ' -LicenseFile "' + Trim(LicensePage.Values[0]) + '"';
 
@@ -259,6 +227,11 @@ begin
     DeleteFile(TokenFile);
 
   MachineCode := ReadTextFile(ExpandConstant('{app}\machine-code.txt'));
+  WallUrl := ReadTextFile(ExpandConstant('{app}\wall-url.txt'));
+  if WallUrl = '' then
+    WallUrl := 'http://localhost:8088/';
+  { First line: ok | not-installed | logged-out | https-disabled | failed; then the message }
+  TailscaleStatus := ReadTextFile(ExpandConstant('{app}\tailscale-status.txt'));
   if SetupStatus = 'license-error' then
   begin
     Detail := ReadTextFile(ExpandConstant('{app}\install-detail.txt'));
@@ -271,6 +244,17 @@ begin
   end;
 end;
 
+{ The Tailscale message without its status line }
+function TailscaleMessage: String;
+var
+  P: Integer;
+begin
+  Result := TailscaleStatus;
+  P := Pos(#10, Result);
+  if P > 0 then
+    Result := Trim(Copy(Result, P + 1, Length(Result)));
+end;
+
 function IsReady: Boolean;
 begin
   Result := SetupStatus = 'ready';
@@ -279,8 +263,10 @@ end;
 procedure CurPageChanged(CurPageID: Integer);
 begin
   if CurPageID <> wpFinished then Exit;
-  if SetupStatus = 'ready' then
-    WizardForm.FinishedLabel.Caption := CustomMessage('FinishReady')
+  if (SetupStatus = 'ready') and (Copy(TailscaleStatus, 1, 2) = 'ok') then
+    WizardForm.FinishedLabel.Caption := FmtMessage(CustomMessage('FinishReady'), [WallUrl])
+  else if SetupStatus = 'ready' then
+    WizardForm.FinishedLabel.Caption := FmtMessage(CustomMessage('FinishReadyNoHttps'), [WallUrl, TailscaleMessage])
   else if SetupStatus = 'needs-license' then
     WizardForm.FinishedLabel.Caption := FmtMessage(CustomMessage('FinishNeedsLicense'), [MachineCode])
   else if SetupStatus = 'license-error' then

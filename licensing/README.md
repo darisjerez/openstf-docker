@@ -30,10 +30,10 @@ issuing every client a new license.
 
 1. Client pulls the images and sends you their machine code:
    ```bash
-   docker compose -f docker-compose.client.yml run --rm --no-deps spotify-healer node loader.js --machine-code
+   docker compose -f docker-compose.v3.yml run --rm --no-deps spotify-healer node loader.js --machine-code
    ```
-   (`docker-compose.client.bridge.yml` on Mac/Windows.) Services without a
-   valid license also print the code in their logs.
+   The Windows installer shows it (and copies it to the clipboard) instead.
+   Services without a valid license also print the code in their logs.
 2. Issue the license (default 365 days):
    ```bash
    node licensing/issue-license.js --client "Acme Corp" --machine 11FC-AC90-E75A-D452-65F9-2044-BC8C-30C6

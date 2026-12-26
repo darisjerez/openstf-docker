@@ -1,6 +1,6 @@
 <#
-  OpenSTF Windows preflight - checks Docker Desktop, host ADB, ports and .env
-  for the bridge-network stack (docker-compose.client.bridge.yml).
+  OpenSTF Windows preflight - checks Docker Desktop, host ADB, ports,
+  Tailscale and the license for the v3 stack (docker-compose.v3.windows.yml).
 
   Usage (from the repo root, in PowerShell):
     powershell -ExecutionPolicy Bypass -File scripts\windows-preflight.ps1
@@ -9,7 +9,7 @@
 param(
   [switch]$Start,
   [string]$EnvFile = ".env",
-  [string]$ComposeFile = "docker-compose.client.bridge.yml"
+  [string]$ComposeFile = "docker-compose.v3.windows.yml"
 )
 
 $ErrorActionPreference = "Continue"
@@ -78,8 +78,7 @@ if (-not $adbExe) {
 
 # --- Ports ----------------------------------------------------------------
 Section "Ports"
-$ports = @(80, 7100, 7110, 9106, 9107, 9109)
-$rangeLo = 7400; $rangeHi = 7500
+$ports = @(8088, 9106, 9107)
 
 $excluded = @()
 netsh interface ipv4 show excludedportrange protocol=tcp | ForEach-Object {
@@ -87,10 +86,6 @@ netsh interface ipv4 show excludedportrange protocol=tcp | ForEach-Object {
 }
 $hit = $false
 foreach ($r in $excluded) {
-  if ($r[0] -le $rangeHi -and $r[1] -ge $rangeLo) {
-    Fail "Windows reserved port range $($r[0])-$($r[1]) overlaps STF provider range $rangeLo-$rangeHi"
-    $hit = $true
-  }
   foreach ($p in $ports) {
     if ($p -ge $r[0] -and $p -le $r[1]) { Fail "Port $p is in Windows reserved range $($r[0])-$($r[1])"; $hit = $true }
   }
@@ -98,33 +93,46 @@ foreach ($r in $excluded) {
 if (-not $hit) { Pass "No Hyper-V/WSL reserved ranges overlap required ports" }
 
 $busy = $false
-$stfRunning = docker ps --format "{{.Names}}" 2>$null | Select-String -Pattern "^stf$" -Quiet
-foreach ($p in $ports + ($rangeLo..$rangeHi)) {
+$stackRunning = docker ps --format "{{.Names}}" 2>$null | Select-String -Pattern "^openstf-wall$" -Quiet
+foreach ($p in $ports) {
   $c = Get-NetTCPConnection -LocalPort $p -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
   if ($c) {
     $proc = (Get-Process -Id $c.OwningProcess -ErrorAction SilentlyContinue).ProcessName
-    if ($proc -match "com\.docker|docker|wslrelay|vpnkit" -and $stfRunning) { continue }
+    if ($proc -match "com\.docker|docker|wslrelay|vpnkit" -and $stackRunning) { continue }
     Fail "Port $p already in use by $proc (pid $($c.OwningProcess))"
     $busy = $true
   }
 }
 if (-not $busy) { Pass "Required ports are free" }
 
+# --- Tailscale ------------------------------------------------------------
+Section "Tailscale (HTTPS for the wall)"
+$ts = Join-Path $env:ProgramFiles "Tailscale\tailscale.exe"
+if (-not (Test-Path $ts)) { $ts = (Get-Command tailscale -ErrorAction SilentlyContinue).Source }
+if (-not $ts) {
+  Warn "Tailscale not installed - the wall only works on this PC (http://localhost:8088/)"
+} else {
+  $tsStatus = $null
+  try { $tsStatus = (& $ts status --json 2>$null) -join "`n" | ConvertFrom-Json } catch { }
+  if (-not $tsStatus -or $tsStatus.BackendState -ne "Running") {
+    Fail "Tailscale is not connected - open Tailscale and log in"
+  } elseif (-not $tsStatus.CertDomains) {
+    Fail "HTTPS certificates are off in the tailnet - enable MagicDNS + HTTPS at https://login.tailscale.com/admin/dns"
+  } else {
+    Pass "Tailscale connected, HTTPS name $($tsStatus.CertDomains[0])"
+    $serve = (& $ts serve status 2>&1) -join "`n"
+    if ($serve -match "127\.0\.0\.1:8088") { Pass "Tailscale Serve publishes the wall: https://$($tsStatus.CertDomains[0])/" }
+    else { Fail "Tailscale Serve is not set up - run Start Menu > OpenSTF > Enable HTTPS (Tailscale)" }
+  }
+}
+
 # --- .env -----------------------------------------------------------------
 Section ".env"
 if (-not (Test-Path $EnvFile)) {
-  Fail "$EnvFile not found - copy .env.example to .env"
+  Fail "$EnvFile not found - run the OpenSTF installer again"
 } else {
-  $envVars = @{}
-  Get-Content $EnvFile | ForEach-Object {
-    if ($_ -match "^\s*([A-Z_]+)\s*=\s*(.*)$") { $envVars[$matches[1]] = $matches[2].Trim() }
-  }
-  if ($envVars["PUBLIC_IP"]) { Pass "PUBLIC_IP is set" } else { Fail "PUBLIC_IP is empty or missing" }
-  if ($envVars["PUBLIC_IP"]) {
-    $myIps = Get-NetIPAddress -AddressFamily IPv4 | Select-Object -ExpandProperty IPAddress
-    if ($myIps -contains $envVars["PUBLIC_IP"]) { Pass "PUBLIC_IP matches a local interface" }
-    else { Warn "PUBLIC_IP $($envVars['PUBLIC_IP']) is not one of this machine's IPs: $($myIps -join ', ')" }
-  }
+  $tag = (Get-Content $EnvFile | Where-Object { $_ -match "^\s*STF_IMAGE_TAG\s*=" } | Select-Object -First 1)
+  if ($tag) { Pass $tag.Trim() } else { Warn "STF_IMAGE_TAG not set - using the latest images" }
 }
 
 # --- License --------------------------------------------------------------
@@ -175,12 +183,11 @@ if ($Start) {
 
   Section "Smoke test"
   $urls = [ordered]@{
-    "Portal"        = "http://localhost/"
-    "Wall"          = "http://localhost/wall/"
-    "STF"           = "http://localhost:7100/"
+    "Wall"          = "http://localhost:8088/wall/"
+    "Gateway"       = "http://localhost:8088/gateway/api/devices"
+    "Device info"   = "http://localhost:8088/device-info/api/device-info"
     "Healer"        = "http://localhost:9106/metrics"
     "Device mon"    = "http://localhost:9107/metrics"
-    "Device info"   = "http://localhost:9109/api/device-info"
   }
   foreach ($name in $urls.Keys) {
     try {
@@ -192,8 +199,8 @@ if ($Start) {
     }
   }
   Write-Host ""
-  Write-Host "STF log tail:" -ForegroundColor Cyan
-  cmd /c "docker logs --tail 25 stf 2>&1"
+  Write-Host "Gateway log tail:" -ForegroundColor Cyan
+  cmd /c "docker logs --tail 25 device-gateway 2>&1"
 }
 
 Write-Host ""

@@ -34,6 +34,9 @@ jobs:
           - name: openstf-device-info
             context: .
             dockerfile: device-info/Dockerfile
+          - name: openstf-gateway
+            context: .
+            dockerfile: gateway/Dockerfile
           - name: openstf-wall
             context: wall
             dockerfile: wall/Dockerfile
@@ -59,7 +62,12 @@ jobs:
           SHA_SHORT="${GITHUB_SHA::7}"
           if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             VERSION="${GITHUB_REF#refs/tags/}"
-            echo "tags=${IMAGE}:${VERSION},${IMAGE}:latest,${IMAGE}:sha-${SHA_SHORT}" >> $GITHUB_OUTPUT
+            # Pre-releases (v1.2.0-rc1) never move :latest
+            if [[ "${VERSION}" == *-* ]]; then
+              echo "tags=${IMAGE}:${VERSION},${IMAGE}:sha-${SHA_SHORT}" >> $GITHUB_OUTPUT
+            else
+              echo "tags=${IMAGE}:${VERSION},${IMAGE}:latest,${IMAGE}:sha-${SHA_SHORT}" >> $GITHUB_OUTPUT
+            fi
           else
             INPUT_TAG="${{ github.event.inputs.tag || 'latest' }}"
             echo "tags=${IMAGE}:${INPUT_TAG},${IMAGE}:sha-${SHA_SHORT}" >> $GITHUB_OUTPUT
