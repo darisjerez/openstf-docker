@@ -8,9 +8,10 @@
 //
 //   const s = new GatewayStream({ serial, profile: 'thumb', canvas, onState })
 //   s.send({ t: 'touch', ... })   // control messages, see gateway.js handleInput
+//   s.pause() / s.resume()        // stop/restart the video, keeping the last frame
 //   s.close()
 //
-// onState(state, detail): 'connecting' | 'live' | 'reconnecting'
+// onState(state, detail): 'connecting' | 'live' | 'reconnecting' | 'paused'
 
 (function () {
   // "avc1.PPCCLL" from the SPS NAL unit (type 7) inside the Annex B config.
@@ -102,7 +103,7 @@
       return 'VideoDecoder' in window && window.isSecureContext
     }
 
-    constructor({ serial, profile = 'full', canvas, onState, base = scriptBase }) {
+    constructor({ serial, profile = 'full', canvas, onState, base = scriptBase, paused = false }) {
       this.serial = serial
       this.profile = profile
       this.canvas = canvas
@@ -117,8 +118,9 @@
       this.needKey = true
       this.framesShown = 0
       this.framesDropped = 0
+      this.paused = paused
       this.mux = muxFor(this.base)
-      this.mux.add(this)
+      if (!paused) this.mux.add(this)
     }
 
     send(obj) {
@@ -136,7 +138,7 @@
     // The gateway ended this stream (session upgraded or stopped, phone
     // gone) or the socket dropped: subscribe again shortly.
     onRemoteClose(reason) {
-      if (this.closed) return
+      if (this.closed || this.paused) return
       this.live = false
       this.onState('reconnecting', reason)
       clearTimeout(this.retry)
@@ -204,6 +206,24 @@
         }
         this.decoder.decode(new EncodedVideoChunk({ type: isKey ? 'key' : 'delta', timestamp: Number(view.getBigUint64(2)), data }))
       }
+    }
+
+    // Unsubscribe (the gateway keeps the phone's session warm for a while,
+    // so a quick resume is fast). The canvas keeps the last frame.
+    pause() {
+      if (this.paused || this.closed) return
+      this.paused = true
+      this.live = false
+      clearTimeout(this.retry)
+      this.mux.remove(this)
+      if (this.decoder && this.decoder.state !== 'closed') this.decoder.close()
+      this.onState('paused')
+    }
+
+    resume() {
+      if (!this.paused || this.closed) return
+      this.paused = false
+      this.mux.add(this)
     }
 
     close() {

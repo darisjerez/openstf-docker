@@ -1236,14 +1236,46 @@ async function gatewayDevices() {
   return (await res.json()).filter(d => d.state === 'device')
 }
 
+// Only tiles on screen stream: a phone shows a handful of the 28 tiles, so
+// streaming the rest only competes for a slow link. A tile that leaves the
+// screen (or a hidden page) pauses after a few seconds, so scrolling past
+// doesn't churn; one coming back resumes from its last frame.
+const TILE_PAUSE_MS = 3000
+const tileStreams = new Map() // serial → GatewayStream
+const tileObserver = new IntersectionObserver(entries => {
+  for (const e of entries) {
+    const st = tileStreams.get(e.target.id.slice(4)) // "dev-<serial>"
+    if (!st) continue
+    st.onScreen = e.isIntersecting
+    syncTile(st)
+  }
+}, { rootMargin: '200px 0px' })
+
+function syncTile(st) {
+  // The App View mirrors its phone's tile canvas, so that one stays live
+  const want = !document.hidden && (st.onScreen || (appView && appView.serial === st.serial))
+  clearTimeout(st.pauseTimer)
+  if (want) st.resume()
+  else if (!st.paused) st.pauseTimer = setTimeout(() => st.pause(), TILE_PAUSE_MS)
+}
+
+function syncAllTiles() {
+  tileStreams.forEach(syncTile)
+}
+
+document.addEventListener('visibilitychange', syncAllTiles)
+
 function startGatewayDevice(serial, model) {
   const el = createDeviceEl(serial, model)
-  new GatewayStream({
+  const st = new GatewayStream({
     serial,
     profile: 'thumb',
     canvas: el.canvas,
+    paused: true, // the observer resumes it once it's on screen
     onState: state => {
-      if (state === 'live') {
+      if (state === 'paused') {
+        // keep the last status; the tile is off screen
+      } else if (state === 'live') {
         el.status.className = 'status live'
         el.status.innerText = 'live'
       } else if (state === 'connecting') {
@@ -1255,6 +1287,8 @@ function startGatewayDevice(serial, model) {
       }
     },
   })
+  tileStreams.set(serial, st)
+  tileObserver.observe(document.getElementById('dev-' + serial))
   el.canvas.style.cursor = 'pointer'
   el.canvas.title = 'Open full control'
   el.canvas.onclick = () => openControl(serial)
@@ -1611,6 +1645,7 @@ async function openAppView(serial) {
     scrollTimer: null,
     liveCanvas
   }
+  syncAllTiles()
   if (!appSnapshots[serial]) appSnapshots[serial] = {}
 
   const deviceSelect = view.querySelector('#app-view-device')
@@ -1662,6 +1697,7 @@ function closeAppView() {
   clearInterval(appView.cycleTimer)
   appView.el.remove()
   appView = null
+  syncAllTiles()
 }
 
 function setAppViewMode(mode) {
