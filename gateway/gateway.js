@@ -444,8 +444,14 @@ class Session {
         this.send(Buffer.from([CTL.BACK_OR_SCREEN_ON, AKEY.ACTION_UP]))
         break
       case 'cmd': {
+        // Key frame requests share the 1/s limit: each one restarts the
+        // phone's encoder for every viewer, and a lagging viewer asks often.
+        if (m.c === 'keyframe') {
+          this.requestKeyFrame()
+          break
+        }
         const type = { notifications: CTL.EXPAND_NOTIFICATIONS, settings: CTL.EXPAND_SETTINGS,
-          collapse: CTL.COLLAPSE_PANELS, rotate: CTL.ROTATE, keyframe: CTL.RESET_VIDEO }[m.c]
+          collapse: CTL.COLLAPSE_PANELS, rotate: CTL.ROTATE }[m.c]
         if (type !== undefined) this.send(Buffer.from([type]))
         break
       }

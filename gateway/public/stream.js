@@ -111,8 +111,9 @@
         // Too far behind: drop until the next key frame rather than queueing.
         if (this.decoder.decodeQueueSize > 3 && !isKey) {
           this.framesDropped++
+          // Ask once per gap, not once per dropped frame
+          if (!this.needKey) this.send({ t: 'cmd', c: 'keyframe' })
           this.needKey = true
-          this.send({ t: 'cmd', c: 'keyframe' })
           return
         }
         if (this.needKey && !isKey) return
