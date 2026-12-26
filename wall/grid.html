@@ -2092,30 +2092,11 @@ async function init() {
       return
     }
   } else {
-    const token = getToken()
-    if (!token) {
-      document.getElementById("setup").style.display = "block"
-      setStatus("no token configured")
-      return
-    }
-
-    setStatus("fetching devices...")
-
-    let data
-    try {
-      data = await api("GET", "/api/v1/devices")
-    } catch (err) {
-      setStatus('<span style="color:#f00">API error — check token</span>')
-      return
-    }
-
-    if (!data.devices) {
-      setStatus('<span style="color:#f00">invalid response — check token</span>')
-      return
-    }
-
-    devices = data.devices.filter(d => d.present)
-    setStatus(`<span class="count">${devices.length}</span> devices found — claiming...`)
+    // The video player (WebCodecs) only runs on HTTPS pages or localhost
+    setStatus(window.isSecureContext
+      ? '<span style="color:#f00">device gateway unavailable</span>'
+      : '<span style="color:#f00">open the wall over HTTPS: the https://…ts.net address</span>')
+    return
   }
 
   // Preload device info from API into cache. Its rack labels are the
