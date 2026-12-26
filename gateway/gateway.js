@@ -16,7 +16,8 @@ const PORT = parseInt(process.env.GATEWAY_PORT || '9110', 10)
 // can proxy /gateway/ — that address is not reachable from the LAN.
 const BIND = (process.env.GATEWAY_BIND || '127.0.0.1').split(',').map(s => s.trim()).filter(Boolean)
 // Explicit -H so adb never auto-starts a USB-less server in this container.
-const ADB_GLOBAL_ARGS = ['-H', process.env.ADB_HOST || '127.0.0.1', '-P', process.env.ADB_PORT || '5037']
+const ADB_HOST = process.env.ADB_HOST || '127.0.0.1'
+const ADB_GLOBAL_ARGS = ['-H', ADB_HOST, '-P', process.env.ADB_PORT || '5037']
 
 const SCRCPY_VERSION = '5.2' // must match the jar in vendor/ exactly
 const SERVER_JAR = path.join(__dirname, 'vendor', `scrcpy-server-v${SCRCPY_VERSION}`)
@@ -96,7 +97,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms))
 
 function openSocket(port) {
   return new Promise((resolve, reject) => {
-    const sock = net.connect(port, '127.0.0.1')
+    // `adb forward` listens on the adb server's machine: the Windows host
+    // under Docker Desktop (adb runs with -a so it is reachable from here).
+    const sock = net.connect(port, ADB_HOST)
     sock.once('connect', () => resolve(sock))
     sock.once('error', reject)
   })

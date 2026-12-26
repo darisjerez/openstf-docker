@@ -73,7 +73,10 @@ async function importFromRethinkDB() {
   let conn
   try {
     conn = await r.connect({ host, port, db: 'stf', timeout: 5 })
-    if (!(await r.tableList().run(conn)).includes('device_info')) return
+    if (!(await r.tableList().run(conn)).includes('device_info')) {
+      console.log(`Imported 0 devices from RethinkDB ${host}:${port} (no device_info table)`)
+      return
+    }
     const docs = await (await r.table('device_info').run(conn)).toArray()
     let added = 0
     for (const { serial, ...fields } of docs) {

@@ -1,9 +1,10 @@
 <#
-  OpenSTF Windows autostart - brings the bridge stack back after a reboot.
+  OpenSTF Windows autostart - brings the v3 stack back after a reboot.
 
-  On logon it: starts the host ADB server on all interfaces, waits for Docker
-  Desktop (launching it if needed), runs compose up, and restarts STF if it
-  came up before ADB.
+  On logon it: starts the host ADB server on all interfaces (the containers,
+  and the gateway's per-phone adb forwards, are reached through
+  host.docker.internal), waits for Docker Desktop (launching it if needed) and
+  runs compose up.
 
   Install once (adds a launcher to the user's Startup folder, no admin needed):
     powershell -ExecutionPolicy Bypass -File scripts\windows-autostart.ps1 -Install
@@ -20,7 +21,7 @@ param(
 )
 
 $root = Split-Path $PSScriptRoot -Parent
-$compose = Join-Path $root "docker-compose.client.bridge.yml"
+$compose = Join-Path $root "docker-compose.v3.windows.yml"
 $envFile = Join-Path $root ".env"
 $launcher = Join-Path ([Environment]::GetFolderPath("Startup")) "openstf-autostart.cmd"
 
@@ -100,16 +101,6 @@ if (-not (Test-Path (Join-Path $root "license\license.json"))) {
   exit 0
 }
 docker compose -f $compose --env-file $envFile up -d
-
-# --- 4. Restart STF if it came up before ADB (provider may miss devices) ---
-$adbProc = Get-Process adb -ErrorAction SilentlyContinue | Sort-Object StartTime | Select-Object -First 1
-$stfStarted = docker inspect -f "{{.State.StartedAt}}" stf 2>$null
-if ($adbProc -and $stfStarted) {
-  if ([datetime]::Parse($stfStarted) -lt $adbProc.StartTime) {
-    Write-Host "STF started before ADB - restarting STF"
-    docker restart stf | Out-Null
-  }
-}
 
 Write-Host "Done"
 Stop-Transcript | Out-Null

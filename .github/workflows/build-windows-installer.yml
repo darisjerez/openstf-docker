@@ -7,6 +7,11 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version / image tag the installer pulls (e.g. v0.5.0-rc6)'
+        required: false
+        default: 'latest'
 
 jobs:
   build:
@@ -37,8 +42,10 @@ jobs:
 
       - name: Compile installer
         shell: pwsh
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
         run: |
-          $version = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'latest' }
+          $version = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } elseif ($env:INPUT_VERSION) { $env:INPUT_VERSION } else { 'latest' }
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" installer\windows\OpenSTF.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
