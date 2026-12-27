@@ -2,7 +2,7 @@
 
 A device wall for a farm of Android phones on USB hubs: live screens of every
 phone, tap one to control it (touch, keyboard, paste, swipe between phones),
-plus Spotify self-healing, device monitoring and per-device info (labels,
+APK install on one phone or all of them, plus Spotify self-healing, device monitoring and per-device info (labels,
 accounts). Runs in Docker; the wall is served over HTTPS by Tailscale Serve.
 
 v3 replaced STF and RethinkDB with our own device gateway (scrcpy-based).
@@ -75,6 +75,9 @@ builds `OpenSTF-Setup-<tag>.exe`. Licensing: [licensing/README.md](licensing/REA
 - Control view: swipe in the side gutters (or ‹ ›, Alt+←/→) to move between
   phones; the phone and its neighbours stay live so switching is instant.
   Phone keyboard, paste, Back/Home/Recents, notifications, rotate, volume, power.
+- APK button (or drop an .apk on the control view): install on this phone or
+  on every phone, with a result per phone. Up to 1 GB; split APKs (.apks,
+  .xapk) aren't supported.
 - Per tile: info panel (label, account, password, activation date), Find
   (flashes the screen), App View, Resume (Spotify healer with duration).
 - Search, group by model. On phones the tile buttons collapse to icons.

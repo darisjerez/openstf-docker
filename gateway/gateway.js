@@ -3,6 +3,8 @@
 // device (a higher profile replaces a lower one), shared by every browser
 // watching it.
 const express = require('express')
+const fs = require('fs')
+const os = require('os')
 const http = require('http')
 const net = require('net')
 const path = require('path')
@@ -23,6 +25,8 @@ const SCRCPY_VERSION = '5.2' // must match the jar in vendor/ exactly
 const SERVER_JAR = path.join(__dirname, 'vendor', `scrcpy-server-v${SCRCPY_VERSION}`)
 const IDLE_STOP_MS = 15000 // keep a session warm briefly after the last viewer leaves
 const SERIAL_RE = /^[A-Za-z0-9._:-]+$/
+const APK_MAX_BYTES = 1 << 30
+const INSTALL_PARALLEL = 4 // phones installing at once (all share one USB bus)
 
 const PROFILES = {
   full: { max_size: 1280, video_bit_rate: 4000000, max_fps: 60 },
@@ -45,6 +49,7 @@ const INJECT_TEXT_MAX = 300
 function adb(args, timeout = 15000) {
   return new Promise((resolve, reject) => {
     execFile('adb', [...ADB_GLOBAL_ARGS, ...args], { timeout, maxBuffer: 4 << 20 }, (err, stdout, stderr) => {
+      if (err && err.killed) return reject(new Error(`timed out after ${Math.round(timeout / 1000)} s`))
       if (err) return reject(new Error((stderr || err.message).trim()))
       resolve(stdout.trim())
     })
@@ -564,6 +569,75 @@ app.get('/api/devices', async (req, res) => {
     res.status(502).json({ error: err.message })
   }
 })
+
+// Upload an APK once and install it on one or more phones:
+//   POST /api/install?serial=A&serial=B   (body: the .apk file)
+// Answers one JSON line per phone as each finishes, so the page can show
+// progress across a whole farm. `pm install` without --user installs for
+// every Android user on the phone.
+app.post('/api/install', async (req, res) => {
+  const serials = [...new Set(new URL(req.url, 'http://localhost').searchParams.getAll('serial'))]
+  if (!serials.length || !serials.every(s => SERIAL_RE.test(s))) return res.status(400).json({ error: 'bad serial' })
+  if (Number(req.headers['content-length'] || 0) > APK_MAX_BYTES) return res.status(413).json({ error: 'file too large (max 1 GB)' })
+  const file = path.join(os.tmpdir(), `upload-${crypto.randomUUID()}.apk`)
+  try {
+    await receiveApk(req, file)
+  } catch (err) {
+    fs.rm(file, { force: true }, () => {})
+    return res.status(err.status || 400).json({ error: err.message })
+  }
+  console.log(`installing ${(fs.statSync(file).size / 1e6).toFixed(1)} MB APK on ${serials.length} phone(s)`)
+  res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' })
+  const queue = [...serials]
+  const worker = async () => {
+    for (let serial; (serial = queue.shift());) {
+      try {
+        await adb(['-s', serial, 'install', '-r', file], 10 * 60000)
+        res.write(JSON.stringify({ serial, ok: true }) + '\n')
+      } catch (err) {
+        console.error(`[${serial}] install failed:`, err.message)
+        res.write(JSON.stringify({ serial, ok: false, error: installError(err.message) }) + '\n')
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(INSTALL_PARALLEL, serials.length) }, worker))
+  fs.rm(file, { force: true }, () => {})
+  res.end()
+})
+
+// The useful part of adb's output: "Failure [INSTALL_FAILED_…: …]", or the
+// first exception message of a stack trace ("…IOException: not enough space").
+function installError(output) {
+  const failure = output.match(/Failure \[([^\]]+)\]/)
+  if (failure) return failure[1]
+  if (output.startsWith('timed out')) return output + ' (the phone may be busy with another install)'
+  const exception = output.match(/^[\w.$]+(?:Exception|Error): (.+)$/m)
+  if (exception) return exception[1].replace(/^[\w.$]+(?:Exception|Error): /, '')
+  return output.split('\n').find(l => l.trim() && !/^adb: failed to install/.test(l)) || output
+}
+
+// Saves the request body to `file`; rejects anything that isn't a zip (APK).
+function receiveApk(req, file) {
+  return new Promise((resolve, reject) => {
+    const fail = (message, status = 400) => reject(Object.assign(new Error(message), { status }))
+    let size = 0
+    let head = Buffer.alloc(0)
+    const out = fs.createWriteStream(file)
+    req.on('data', chunk => {
+      size += chunk.length
+      if (head.length < 4) head = Buffer.concat([head, chunk.subarray(0, 4)])
+      if (size > APK_MAX_BYTES) { req.unpipe(out); out.destroy(); req.destroy(); fail('file too large (max 1 GB)', 413) }
+    })
+    req.on('aborted', () => { out.destroy(); fail('upload interrupted') })
+    out.on('error', err => fail(err.message, 500))
+    out.on('finish', () => {
+      if (!size) return fail('empty upload')
+      if (head.toString('latin1', 0, 4) !== 'PK\x03\x04') return fail('not an APK file')
+      resolve()
+    })
+    req.pipe(out)
+  })
+}
 
 const wss = new WebSocketServer({ noServer: true })
 
