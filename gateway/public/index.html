@@ -48,6 +48,16 @@
     .sheet-body button { display: block; width: 100%; text-align: left; background: none; border: 0; color: #ddd; padding: 12px 18px; font-size: 15px; cursor: pointer; }
     .sheet-body button.current { color: #2a5; font-weight: 600; }
     .sheet-body button small { color: #777; margin-left: 6px; }
+    .sheet-title { padding: 10px 18px 6px; font-size: 13px; color: #888; overflow-wrap: anywhere; }
+    .sheet-title b { color: #ddd; font-weight: 600; }
+    .install-row { display: flex; gap: 10px; padding: 7px 18px; font-size: 14px; }
+    .install-row span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .install-row .ok { color: #2a5; }
+    .install-row .err { color: #f55; text-align: right; overflow-wrap: anywhere; max-width: 55%; }
+    .install-row .wait { color: #777; }
+    .progress { height: 4px; margin: 6px 18px 10px; background: #333; border-radius: 2px; overflow: hidden; }
+    .progress div { height: 100%; width: 0; background: #2a5; transition: width 0.2s; }
+    body.dragging .stage { outline: 2px dashed #2a5; outline-offset: -6px; }
 
     /* Focusable but invisible: the phone's own keyboard types into this. */
     #kbd { position: fixed; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; font-size: 16px; border: 0; padding: 0; resize: none; }
@@ -80,7 +90,9 @@
   <button onclick="key(25)" title="Volume down">&#8722;</button>
   <button onclick="key(24)" title="Volume up">+</button>
   <button onclick="key(26)" title="Power">&#9211;</button>
+  <button onclick="apkInput.click()" title="Install an APK (or drop one on the page)">APK</button>
 </div>
+<input type="file" id="apk-input" hidden>
 
 <div class="sheet" id="sheet"><div class="sheet-body" id="sheet-body"></div></div>
 
@@ -324,7 +336,8 @@ document.getElementById('list-btn').onclick = () => {
   })
   sheet.classList.add('open')
 }
-sheet.onclick = e => { if (e.target === sheet) sheet.classList.remove('open') }
+let installing = false
+sheet.onclick = e => { if (e.target === sheet && !installing) sheet.classList.remove('open') }
 
 async function loadDevices() {
   const res = await fetch('api/devices')
@@ -436,6 +449,106 @@ kbdBtn.addEventListener('click', () => {
 })
 kbd.addEventListener('focus', () => kbdBtn.classList.add('active'))
 kbd.addEventListener('blur', () => kbdBtn.classList.remove('active'))
+
+// ── Install an APK on this phone or every phone ──
+
+const apkInput = document.getElementById('apk-input')
+apkInput.onchange = () => { if (apkInput.files[0]) chooseInstallTarget(apkInput.files[0]); apkInput.value = '' }
+
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
+const deviceLabel = serial => { const d = devices.find(x => x.serial === serial); return `${d && d.model || 'Unknown'} (${serial})` }
+
+function chooseInstallTarget(file) {
+  if (installing || !devices.length) return
+  const body = document.getElementById('sheet-body')
+  const mb = (file.size / 1e6).toFixed(1)
+  body.innerHTML = `<div class="sheet-title">Install <b>${esc(file.name)}</b> (${mb} MB)</div>`
+  const add = (text, serials) => {
+    const b = document.createElement('button')
+    b.innerHTML = text
+    b.onclick = () => installApk(file, serials)
+    body.appendChild(b)
+  }
+  if (!/\.apk$/i.test(file.name)) {
+    body.innerHTML += `<div class="sheet-title" style="color:#f55">That isn't an .apk file. Split APKs (.apks, .xapk) aren't supported.</div>`
+  } else {
+    add(`On this phone <small>${esc(deviceLabel(devices[index].serial))}</small>`, [devices[index].serial])
+    if (devices.length > 1) add(`On all ${devices.length} phones`, devices.map(d => d.serial))
+  }
+  const cancel = document.createElement('button')
+  cancel.textContent = 'Cancel'
+  cancel.style.color = '#888'
+  cancel.onclick = () => sheet.classList.remove('open')
+  body.appendChild(cancel)
+  sheet.classList.add('open')
+}
+
+function installApk(file, serials) {
+  installing = true
+  const body = document.getElementById('sheet-body')
+  body.innerHTML = `<div class="sheet-title" id="install-status">Uploading <b>${esc(file.name)}</b>…</div>
+    <div class="progress"><div id="install-bar"></div></div>` +
+    serials.map(s => `<div class="install-row" data-serial="${esc(s)}"><span>${esc(deviceLabel(s))}</span><span class="wait">waiting</span></div>`).join('')
+  const status = document.getElementById('install-status')
+  const bar = document.getElementById('install-bar')
+  let done = 0, failed = 0, seen = 0
+  const finish = text => {
+    installing = false
+    body.querySelectorAll('.install-row .wait').forEach(el => { el.textContent = 'not installed' })
+    status.innerHTML = text
+    const close = document.createElement('button')
+    close.textContent = 'Close'
+    close.onclick = () => sheet.classList.remove('open')
+    body.appendChild(close)
+  }
+
+  const xhr = new XMLHttpRequest()
+  xhr.open('POST', 'api/install?' + serials.map(s => 'serial=' + encodeURIComponent(s)).join('&'))
+  xhr.upload.onprogress = e => { if (e.lengthComputable) bar.style.width = (e.loaded / e.total * 100) + '%' }
+  xhr.upload.onload = () => {
+    bar.style.width = '100%'
+    status.innerHTML = `Installing on ${serials.length} phone${serials.length > 1 ? 's' : ''}…`
+    body.querySelectorAll('.install-row .wait').forEach(el => { el.textContent = 'installing…' })
+  }
+  // One JSON line per phone as each finishes
+  xhr.onprogress = () => {
+    if (xhr.status !== 200) return
+    const lines = xhr.responseText.split('\n')
+    for (; seen < lines.length - 1; seen++) {
+      const r = JSON.parse(lines[seen])
+      const cell = body.querySelector(`.install-row[data-serial="${CSS.escape(r.serial)}"] span:last-child`)
+      done++
+      if (!r.ok) failed++
+      if (cell) { cell.className = r.ok ? 'ok' : 'err'; cell.textContent = r.ok ? 'installed' : r.error }
+    }
+    if (done < serials.length) status.innerHTML = `Installing… ${done} / ${serials.length} done`
+  }
+  xhr.onload = () => {
+    if (xhr.status !== 200) {
+      let msg = 'HTTP ' + xhr.status
+      try { msg = JSON.parse(xhr.responseText).error } catch {}
+      return finish(`<span style="color:#f55">Install failed: ${esc(msg)}</span>`)
+    }
+    xhr.onprogress()
+    finish(failed ? `<span style="color:#f55">${failed} of ${serials.length} failed</span>` : `<span style="color:#2a5">Installed on ${serials.length} phone${serials.length > 1 ? 's' : ''}</span>`)
+  }
+  xhr.onerror = () => finish('<span style="color:#f55">Connection lost — check the phones before retrying</span>')
+  xhr.send(file)
+}
+
+// Desktop: drop an APK anywhere on the page
+let dragDepth = 0
+const hasFiles = e => e.dataTransfer && [...e.dataTransfer.types].includes('Files')
+document.addEventListener('dragenter', e => { if (hasFiles(e)) { dragDepth++; document.body.classList.add('dragging') } })
+document.addEventListener('dragleave', e => { if (hasFiles(e) && --dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dragging') } })
+document.addEventListener('dragover', e => { if (hasFiles(e)) e.preventDefault() })
+document.addEventListener('drop', e => {
+  if (!hasFiles(e)) return
+  e.preventDefault()
+  dragDepth = 0
+  document.body.classList.remove('dragging')
+  if (e.dataTransfer.files[0]) chooseInstallTarget(e.dataTransfer.files[0])
+})
 
 // ── Start ──
 
